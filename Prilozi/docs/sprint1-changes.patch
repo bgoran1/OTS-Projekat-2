@@ -1,0 +1,2372 @@
+diff --git a/examples/xgpon-dba-udp-example.cc b/examples/xgpon-dba-udp-example.cc
+index 3e2da2a..03230db 100644
+--- a/examples/xgpon-dba-udp-example.cc
++++ b/examples/xgpon-dba-udp-example.cc
+@@ -66,11 +66,13 @@
+ 
+ //Stats module for tracing
+ #include "ns3/stats-module.h"
++#include "ns3/flow-monitor-module.h"
++#include <limits>
+ 
+ 
+ 
+ #define APP_START 0
+-#define APP_STOP 10 // for total no of packets > (20 * 6x10^5)  
++#define APP_STOP 2 // for total no of packets > (20 * 6x10^5)  
+ #define SIM_STOP 12
+ 
+ //global parameters
+@@ -440,9 +442,9 @@ std::cout << std::endl;
+       sinkApp.Start (Seconds (0.000001));
+       sinkApp.Stop (Seconds (APP_STOP + 0.1));
+ 
+-      addr.SetTos(p); //set the tcont type, which will then be carried through the IP header and into the XG-PON
+ 
+       OnOffHelper onOff ("ns3::UdpSocketFactory", addr);
++      onOff.SetAttribute ("Tos", UintegerValue(p));
+       onOff.SetAttribute ("OffTime",  StringValue ("ns3::ConstantRandomVariable[Constant=0]"));
+       onOff.SetAttribute ("OnTime",  StringValue ("ns3::ConstantRandomVariable[Constant=1]"));
+       //onOff.SetAttribute ("DataRate", DataRateValue(DataRate(perAppDataRateString.str()))); //if using the automated app rate calculation
+@@ -464,7 +466,106 @@ std::cout << std::endl;
+   //pointToPoint.EnablePcap("p2p-server-pcap", serverNodes);
+ 
+   Simulator::Stop(Seconds(APP_STOP + 0.2));
++  // OTS: FlowMonitor measurements
++  FlowMonitorHelper flowHelper;
++  flowHelper.SetMonitorAttribute ("DelayBinWidth", DoubleValue (0.0001));
++  Ptr<FlowMonitor> monitor = flowHelper.InstallAll ();
++
+   Simulator::Run ();
++
++  monitor->CheckForLostPackets ();
++  Ptr<Ipv4FlowClassifier> classifier =
++      DynamicCast<Ipv4FlowClassifier> (flowHelper.GetClassifier ());
++
++  std::cout << "FLOW_HEADER,FlowId,ONU,TCONT,TxPackets,RxPackets,"
++            << "TxBytes,RxBytes,LossRatio,MeanDelayMs,JitterMs,"
++            << "P95Ms,P99Ms" << std::endl;
++
++  for (const auto& entry : monitor->GetFlowStats ())
++  {
++    const auto tuple = classifier->FindFlow (entry.first);
++    const auto& stats = entry.second;
++
++    if (tuple.protocol != 17 ||
++        tuple.destinationPort < 9002 ||
++        tuple.destinationPort > 9004)
++    {
++      continue;
++    }
++
++    int onuId = -1;
++
++    for (uint16_t i = 0; i < nOnus; i++)
++    {
++      Ipv4Address destination =
++          traffic_direction == "upstream"
++          ? p2pCoreInterfaces[i].GetAddress (0)
++          : p2pLastmileInterfaces[i].GetAddress (0);
++
++      if (tuple.destinationAddress == destination)
++      {
++        onuId = i;
++        break;
++      }
++    }
++
++    int tcont = tuple.destinationPort - 9000;
++    double nan = std::numeric_limits<double>::quiet_NaN ();
++
++    double loss = stats.txPackets > 0
++        ? (static_cast<double> (stats.txPackets) - stats.rxPackets)
++          / stats.txPackets
++        : nan;
++
++    double delay = stats.rxPackets > 0
++        ? stats.delaySum.GetSeconds () * 1000.0 / stats.rxPackets
++        : nan;
++
++    double jitter = stats.rxPackets > 1
++        ? stats.jitterSum.GetSeconds () * 1000.0 / (stats.rxPackets - 1)
++        : nan;
++
++    auto percentile = [&](double q)
++    {
++      if (stats.rxPackets == 0)
++        return nan;
++
++      uint64_t cumulative = 0;
++
++      for (uint32_t b = 0; b < stats.delayHistogram.GetNBins (); b++)
++      {
++        cumulative += stats.delayHistogram.GetBinCount (b);
++
++        if (cumulative >= q * stats.rxPackets)
++          return stats.delayHistogram.GetBinEnd (b) * 1000.0;
++      }
++
++      return nan;
++    };
++
++    std::cout << "FLOW," << entry.first << ","
++              << onuId << "," << tcont << ","
++              << stats.txPackets << "," << stats.rxPackets << ","
++              << stats.txBytes << "," << stats.rxBytes << ","
++              << loss << "," << delay << "," << jitter << ","
++              << percentile (0.95) << ","
++              << percentile (0.99) << std::endl;
++
++    // Preserve delay histograms for class-level percentiles.
++    for (uint32_t b = 0; b < stats.delayHistogram.GetNBins (); b++)
++    {
++      uint32_t count = stats.delayHistogram.GetBinCount (b);
++
++      if (count > 0)
++      {
++        std::cout << "DELAY_BIN," << entry.first << ","
++                  << tcont << ","
++                  << stats.delayHistogram.GetBinEnd (b) * 1000.0
++                  << "," << count << std::endl;
++      }
++    }
++  }
++
+   Simulator::Destroy ();
+   return 0;
+ 
+diff --git a/helper/xgpon-helper.cc b/helper/xgpon-helper.cc
+index 35aa452..a670214 100644
+--- a/helper/xgpon-helper.cc
++++ b/helper/xgpon-helper.cc
+@@ -361,7 +361,7 @@ XgponHelper::EnablePcapInternal (std::string prefix, Ptr<NetDevice> nd, bool pro
+   // the system.  We can only deal with devices of type PointToPointNetDevice.
+   //
+   Ptr<XgponNetDevice> device = nd->GetObject<XgponNetDevice> ();
+-  if (device == 0)
++  if (device ==nullptr)
+     {
+       NS_LOG_INFO ("XgponHelper::EnablePcapInternal(): Device " << device << " not of type ns3::XgponNetDevice");
+       return;
+@@ -401,7 +401,7 @@ XgponHelper::EnableAsciiInternal (
+   // the system.  We can only deal with devices of type PointToPointNetDevice.
+   //
+   Ptr<XgponNetDevice> device = nd->GetObject<XgponNetDevice> ();
+-  if (device == 0)
++  if (device ==nullptr)
+     {
+       NS_LOG_INFO ("XgponHelper::EnableAsciiInternal(): Device " << device << 
+                    " not of type ns3::XgpontNetDevice");
+@@ -420,7 +420,7 @@ XgponHelper::EnableAsciiInternal (
+   // since there will be one file per context and therefore the context would
+   // be redundant.
+   //
+-  if (stream == 0)
++  if (stream ==nullptr)
+     {
+       //
+       // Set up an output stream object to deal with private ofstream copy 
+diff --git a/model/pon-channel.cc b/model/pon-channel.cc
+index 2c4eadf..787b93f 100644
+--- a/model/pon-channel.cc
++++ b/model/pon-channel.cc
+@@ -39,11 +39,7 @@ PonChannel::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-PonChannel::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ PonChannel::PonChannel () : Channel(),  m_oltDevice(0)
+diff --git a/model/pon-channel.h b/model/pon-channel.h
+index 2d2e89b..407d63f 100644
+--- a/model/pon-channel.h
++++ b/model/pon-channel.h
+@@ -135,7 +135,6 @@ public:
+ 
+   /////////////////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ protected:
+@@ -154,7 +153,7 @@ PonChannel::SetOlt (const Ptr<PonNetDevice>& device)
+ inline const Ptr<PonNetDevice>& 
+ PonChannel::GetOlt ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltDevice!=0), "OLT NetDevice has not been set in the network!!!");
++  NS_ASSERT_MSG((m_oltDevice!=nullptr), "OLT NetDevice has not been set in the network!!!");
+   return m_oltDevice;
+ }
+ 
+@@ -164,7 +163,7 @@ PonChannel::GetOlt ( ) const
+ inline std::size_t //ja:update:ns-3.35 uint32_t changed to std::size_t to match ns3/channel.h
+ PonChannel::GetNDevices (void) const
+ {
+-  NS_ASSERT_MSG((m_oltDevice!=0), "OLT NetDevice has not been set in the network!!!");
++  NS_ASSERT_MSG((m_oltDevice!=nullptr), "OLT NetDevice has not been set in the network!!!");
+   return GetNOnuDevices()+1;
+ }
+ inline Ptr<NetDevice>
+diff --git a/model/pon-net-device.cc b/model/pon-net-device.cc
+index 0c5dc7f..f6b1918 100644
+--- a/model/pon-net-device.cc
++++ b/model/pon-net-device.cc
+@@ -39,11 +39,7 @@ PonNetDevice::GetTypeId (void)
+     ;
+   return tid;
+ }
+-TypeId 
+-PonNetDevice::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -66,7 +62,7 @@ PonNetDevice::SetChannel (const Ptr<PonChannel>& channel)
+ Ptr<Channel> 
+ PonNetDevice::GetChannel (void) const
+ {
+-  NS_ASSERT_MSG((m_channel!=0), "The PON channel has not been set for this network device!!!");
++  NS_ASSERT_MSG((m_channel!=nullptr), "The PON channel has not been set for this network device!!!");
+   return m_channel;
+ }
+ 
+diff --git a/model/pon-net-device.h b/model/pon-net-device.h
+index 10c4b4b..6026d9a 100644
+--- a/model/pon-net-device.h
++++ b/model/pon-net-device.h
+@@ -137,7 +137,6 @@ public:
+ 
+   ////////////////////////////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ protected:
+diff --git a/model/xgpon-burst-profile.cc b/model/xgpon-burst-profile.cc
+index 90db6c6..e7fca45 100644
+--- a/model/xgpon-burst-profile.cc
++++ b/model/xgpon-burst-profile.cc
+@@ -39,11 +39,7 @@ XgponBurstProfile::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponBurstProfile::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-burst-profile.h b/model/xgpon-burst-profile.h
+index ca742e7..1b7e7a1 100644
+--- a/model/xgpon-burst-profile.h
++++ b/model/xgpon-burst-profile.h
+@@ -65,7 +65,6 @@ public:
+ 
+   ///////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ private:
+   uint8_t  m_preambleLen;                //preamble length. unit: byte;
+diff --git a/model/xgpon-channel.cc b/model/xgpon-channel.cc
+index 53771a3..6138698 100644
+--- a/model/xgpon-channel.cc
++++ b/model/xgpon-channel.cc
+@@ -47,11 +47,7 @@ XgponChannel::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponChannel::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponChannel::XgponChannel () : PonChannel(), m_onuDevices(0), m_onuPropDelays(0)
+diff --git a/model/xgpon-channel.h b/model/xgpon-channel.h
+index bff744a..69f3e95 100644
+--- a/model/xgpon-channel.h
++++ b/model/xgpon-channel.h
+@@ -109,7 +109,6 @@ public:
+ 
+   /////////////////////////////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-connection-receiver.cc b/model/xgpon-connection-receiver.cc
+index 33e1951..f96bc1c 100644
+--- a/model/xgpon-connection-receiver.cc
++++ b/model/xgpon-connection-receiver.cc
+@@ -37,11 +37,7 @@ XgponConnectionReceiver::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponConnectionReceiver::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-connection-receiver.h b/model/xgpon-connection-receiver.h
+index eea31e7..ff7231e 100644
+--- a/model/xgpon-connection-receiver.h
++++ b/model/xgpon-connection-receiver.h
+@@ -64,7 +64,6 @@ public:
+ 
+   //////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+@@ -80,7 +79,7 @@ private:
+ inline void 
+ XgponConnectionReceiver::SetPacket4Reassemble (const Ptr<Packet>& pkt)
+ {
+-  NS_ASSERT_MSG((pkt!=0), "The segment to be reassembled later is NULL!!!");
++  NS_ASSERT_MSG((pkt!=nullptr), "The segment to be reassembled later is NULL!!!");
+   m_pkt4Reassemble = pkt;
+ }
+ inline const Ptr<Packet>
+diff --git a/model/xgpon-connection-sender.cc b/model/xgpon-connection-sender.cc
+index ec0c9a1..d1748bf 100644
+--- a/model/xgpon-connection-sender.cc
++++ b/model/xgpon-connection-sender.cc
+@@ -38,11 +38,7 @@ XgponConnectionSender::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponConnectionSender::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-connection-sender.h b/model/xgpon-connection-sender.h
+index 9c9442b..d38297d 100644
+--- a/model/xgpon-connection-sender.h
++++ b/model/xgpon-connection-sender.h
+@@ -139,7 +139,6 @@ public:
+ 
+   /////////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+@@ -215,7 +214,7 @@ XgponConnectionSender::SetXgponQueue (const Ptr<XgponQueue>& queue)
+ inline const Ptr<XgponQueue>& 
+ XgponConnectionSender::GetXgponQueue ( ) const
+ {
+-  NS_ASSERT_MSG((m_txQueue!=0), "Tx-queue has not been set yet.");
++  NS_ASSERT_MSG((m_txQueue!=nullptr), "Tx-queue has not been set yet.");
+   return m_txQueue;
+ }
+ 
+diff --git a/model/xgpon-connection.cc b/model/xgpon-connection.cc
+index 18eae6e..bae71f4 100644
+--- a/model/xgpon-connection.cc
++++ b/model/xgpon-connection.cc
+@@ -38,11 +38,7 @@ XgponConnection::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponConnection::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-connection.h b/model/xgpon-connection.h
+index cc5bdef..688b01e 100644
+--- a/model/xgpon-connection.h
++++ b/model/xgpon-connection.h
+@@ -71,7 +71,6 @@ public:
+ 
+   /////////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-fifo-queue.cc b/model/xgpon-fifo-queue.cc
+index f905023..75101ea 100644
+--- a/model/xgpon-fifo-queue.cc
++++ b/model/xgpon-fifo-queue.cc
+@@ -45,11 +45,7 @@ XgponFifoQueue::GetTypeId (void)
+ 
+   return tid;
+ }
+-TypeId
+-XgponFifoQueue::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -114,13 +110,13 @@ XgponFifoQueue::DoDequeue (void)
+   NS_LOG_FUNCTION (this);
+   Ptr<Packet> p;
+ 
+-  if (m_remainingSegment==0 && m_packets.empty ())
++  if (m_remainingSegment==nullptr && m_packets.empty ())
+     {
+       NS_LOG_LOGIC ("Queue empty");
+       return 0;
+     }
+ 
+-  if (m_remainingSegment==0)
++  if (m_remainingSegment==nullptr)
+     {
+ 			double now = Simulator::Now().GetSeconds();
+ 
+@@ -188,13 +184,13 @@ XgponFifoQueue::DoPeek (void) const
+ {
+   NS_LOG_FUNCTION (this);
+ 
+-  if (m_remainingSegment==0 && m_packets.empty ())
++  if (m_remainingSegment==nullptr && m_packets.empty ())
+     {
+       NS_LOG_LOGIC ("Queue empty");
+       return 0;
+     }
+ 
+-  if (m_remainingSegment==0)
++  if (m_remainingSegment==nullptr)
+     {
+       return m_packets.front ();
+     }
+diff --git a/model/xgpon-fifo-queue.h b/model/xgpon-fifo-queue.h
+index 860acba..f7ab20f 100644
+--- a/model/xgpon-fifo-queue.h
++++ b/model/xgpon-fifo-queue.h
+@@ -47,7 +47,6 @@ public:
+ 
+   ////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-key.cc b/model/xgpon-key.cc
+index aeda5d1..11fc07e 100644
+--- a/model/xgpon-key.cc
++++ b/model/xgpon-key.cc
+@@ -38,11 +38,7 @@ XgponKey::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponKey::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-key.h b/model/xgpon-key.h
+index d687758..ab9c7c0 100644
+--- a/model/xgpon-key.h
++++ b/model/xgpon-key.h
+@@ -49,7 +49,6 @@ public:
+ 
+   ///////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ };
+ 
+ 
+diff --git a/model/xgpon-link-info.cc b/model/xgpon-link-info.cc
+index 6d96e2f..943e066 100644
+--- a/model/xgpon-link-info.cc
++++ b/model/xgpon-link-info.cc
+@@ -37,11 +37,7 @@ XgponLinkInfo::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponLinkInfo::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponLinkInfo::XgponLinkInfo ():
+@@ -104,7 +100,7 @@ void XgponLinkInfo::DeepCopy(const Ptr<XgponLinkInfo>& linkInfo)
+   int num = linkInfo->m_activeDsKeys.size();
+   for(int i=0; i<num; i++)
+   {
+-    if(linkInfo->m_activeDsKeys[i] !=0)
++    if(linkInfo->m_activeDsKeys[i] !=nullptr)
+     {
+       Ptr<XgponKey> key = CreateObject<XgponKey> ();
+       key->DeepCopy(linkInfo->m_activeDsKeys[i]);
+@@ -117,7 +113,7 @@ void XgponLinkInfo::DeepCopy(const Ptr<XgponLinkInfo>& linkInfo)
+   num = linkInfo->m_activeUsKeys.size();
+   for(int i=0; i<num; i++)
+   {
+-    if(linkInfo->m_activeUsKeys[i] !=0)
++    if(linkInfo->m_activeUsKeys[i] !=nullptr)
+     {
+       Ptr<XgponKey> key = CreateObject<XgponKey> ();
+       key->DeepCopy(linkInfo->m_activeUsKeys[i]);
+@@ -130,7 +126,7 @@ void XgponLinkInfo::DeepCopy(const Ptr<XgponLinkInfo>& linkInfo)
+   num = linkInfo->m_profiles.size();
+   for(int i=0; i<num; i++)
+   {
+-    if(linkInfo->m_profiles[i] !=0)
++    if(linkInfo->m_profiles[i] !=nullptr)
+     {
+       Ptr<XgponBurstProfile> profile = CreateObject<XgponBurstProfile> ();
+       profile->DeepCopy(linkInfo->m_profiles[i]);
+diff --git a/model/xgpon-link-info.h b/model/xgpon-link-info.h
+index f72d9be..98b3557 100644
+--- a/model/xgpon-link-info.h
++++ b/model/xgpon-link-info.h
+@@ -134,7 +134,6 @@ public:
+ 
+   ///////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ private:
+   uint16_t m_onuId;
+@@ -219,13 +218,13 @@ XgponLinkInfo::DeleteUsKey (uint8_t index)
+ inline const Ptr<XgponKey>& 
+ XgponLinkInfo::GetCurrentDsKey ( ) const
+ {
+-  NS_ASSERT_MSG((m_activeDsKeys[m_curDsKeyIndex]!=0), "Try to use one null XgponKey.");
++  NS_ASSERT_MSG((m_activeDsKeys[m_curDsKeyIndex]!=nullptr), "Try to use one null XgponKey.");
+   return m_activeDsKeys[m_curDsKeyIndex];
+ }
+ inline const Ptr<XgponKey>& 
+ XgponLinkInfo::GetCurrentUsKey ( ) const
+ {
+-  NS_ASSERT_MSG((m_activeUsKeys[m_curUsKeyIndex]!=0), "Try to use one null XgponKey.");
++  NS_ASSERT_MSG((m_activeUsKeys[m_curUsKeyIndex]!=nullptr), "Try to use one null XgponKey.");
+   return m_activeUsKeys[m_curUsKeyIndex];
+ }
+ 
+@@ -233,26 +232,26 @@ XgponLinkInfo::GetCurrentUsKey ( ) const
+ inline const Ptr<XgponKey>& 
+ XgponLinkInfo::GetDsKeyByIndex (uint8_t index) const
+ {
+-  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeDsKeys[index]!=0)), "Try to use one null XgponKey.");
++  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeDsKeys[index]!=nullptr)), "Try to use one null XgponKey.");
+   return m_activeDsKeys[index];
+ }
+ inline const Ptr<XgponKey>& 
+ XgponLinkInfo::GetUsKeyByIndex (uint8_t index) const
+ {
+-  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeUsKeys[index]!=0)), "Try to use one null XgponKey.");
++  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeUsKeys[index]!=nullptr)), "Try to use one null XgponKey.");
+   return m_activeUsKeys[index];
+ }
+ 
+ inline void 
+ XgponLinkInfo::SetCurrentDsKeyIndex (uint8_t index)
+ {
+-  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeDsKeys[index]!=0)), "Key index is too large.");
++  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeDsKeys[index]!=nullptr)), "Key index is too large.");
+   m_curDsKeyIndex = index;
+ }
+ inline void 
+ XgponLinkInfo::SetCurrentUsKeyIndex (uint8_t index)
+ {
+-  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeUsKeys[index]!=0)), "Key index is too large.");
++  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_KEYS) && (m_activeUsKeys[index]!=nullptr)), "Key index is too large.");
+   m_curUsKeyIndex = index;
+ }
+ 
+@@ -286,19 +285,19 @@ XgponLinkInfo::DeleteProfile (uint8_t index)
+ inline const Ptr<XgponBurstProfile>& 
+ XgponLinkInfo::GetCurrentProfile ( ) const
+ {
+-  NS_ASSERT_MSG((m_profiles[m_curProfileIndex]!=0), "Try to use one null XgponKey.");
++  NS_ASSERT_MSG((m_profiles[m_curProfileIndex]!=nullptr), "Try to use one null XgponKey.");
+   return m_profiles[m_curProfileIndex];
+ }
+ inline const Ptr<XgponBurstProfile>& 
+ XgponLinkInfo::GetProfileByIndex (uint8_t index) const
+ {
+-  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_PROFILES) && (m_profiles[index]!=0)), "Try to use one null XgponKey.");
++  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_PROFILES) && (m_profiles[index]!=nullptr)), "Try to use one null XgponKey.");
+   return m_profiles[index];
+ }
+ inline void 
+ XgponLinkInfo::SetCurrentProfileIndex (uint8_t index)
+ {
+-  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_PROFILES) && (m_profiles[index]!=0)), "Profile index is too large.");
++  NS_ASSERT_MSG(((index<MAX_NUMBER_OF_PROFILES) && (m_profiles[index]!=nullptr)), "Profile index is too large.");
+   m_curProfileIndex = index;
+ }
+ inline uint8_t 
+diff --git a/model/xgpon-net-device.cc b/model/xgpon-net-device.cc
+index 010b5d5..ef89d09 100644
+--- a/model/xgpon-net-device.cc
++++ b/model/xgpon-net-device.cc
+@@ -118,11 +118,7 @@ XgponNetDevice::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponNetDevice::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-net-device.h b/model/xgpon-net-device.h
+index eac9749..07db961 100644
+--- a/model/xgpon-net-device.h
++++ b/model/xgpon-net-device.h
+@@ -151,7 +151,6 @@ public:
+ 
+   //////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ protected:  
+@@ -206,7 +205,7 @@ XgponNetDevice::SetXgponPhy (const Ptr<XgponPhy>& phy)
+ inline const Ptr<XgponPhy>& 
+ XgponNetDevice::GetXgponPhy ( ) const
+ {
+-  NS_ASSERT_MSG ((m_commonPhy !=0), "phy has not been set yet.");
++  NS_ASSERT_MSG ((m_commonPhy !=nullptr), "phy has not been set yet.");
+   return m_commonPhy;
+ }
+ 
+@@ -218,7 +217,7 @@ XgponNetDevice::SetQosParameters (const Ptr<XgponQosParameters>& qosParameters)
+ inline const Ptr<XgponQosParameters>& 
+ XgponNetDevice::GetQosParameters () const
+ {
+-  NS_ASSERT_MSG((m_qosParameters!=0), "QoS parameter has not been set yet.");
++  NS_ASSERT_MSG((m_qosParameters!=nullptr), "QoS parameter has not been set yet.");
+ 
+   return m_qosParameters;
+ }
+diff --git a/model/xgpon-olt-conn-manager-flexible.cc b/model/xgpon-olt-conn-manager-flexible.cc
+index e42e1b8..eb3a140 100644
+--- a/model/xgpon-olt-conn-manager-flexible.cc
++++ b/model/xgpon-olt-conn-manager-flexible.cc
+@@ -39,11 +39,7 @@ XgponOltConnManagerFlexible::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltConnManagerFlexible::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -73,7 +69,7 @@ XgponOltConnManagerFlexible::AddOneDsConn (const Ptr<XgponConnectionSender>& con
+   else
+   {
+     Ptr<XgponOltConnPerOnu> onu  = GetOneOnu4ConnsById (onuId);
+-    if(onu != 0) 
++    if(onu !=nullptr) 
+     { 
+       onu->AddOneDsConn(conn); 
+       m_dsConnsPortIndex[conn->GetXgemPort()] = conn;
+diff --git a/model/xgpon-olt-conn-manager-flexible.h b/model/xgpon-olt-conn-manager-flexible.h
+index f954d54..1ea1544 100644
+--- a/model/xgpon-olt-conn-manager-flexible.h
++++ b/model/xgpon-olt-conn-manager-flexible.h
+@@ -62,7 +62,6 @@ public:
+ 
+   ////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-olt-conn-manager-speed.cc b/model/xgpon-olt-conn-manager-speed.cc
+index 6952b58..41a5e40 100644
+--- a/model/xgpon-olt-conn-manager-speed.cc
++++ b/model/xgpon-olt-conn-manager-speed.cc
+@@ -43,11 +43,7 @@ XgponOltConnManagerSpeed::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltConnManagerSpeed::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -81,7 +77,7 @@ XgponOltConnManagerSpeed::AddOneDsConn (const Ptr<XgponConnectionSender>& conn,
+   else
+   {
+     Ptr<XgponOltConnPerOnu> onu  = GetOneOnu4ConnsById (onuId);
+-    if(onu != 0) 
++    if(onu !=nullptr) 
+     { 
+       onu->AddOneDsConn(conn); 
+       m_dsConnsPortIndex[conn->GetXgemPort()] = conn;
+diff --git a/model/xgpon-olt-conn-manager-speed.h b/model/xgpon-olt-conn-manager-speed.h
+index 5b22546..cc0faaf 100644
+--- a/model/xgpon-olt-conn-manager-speed.h
++++ b/model/xgpon-olt-conn-manager-speed.h
+@@ -68,7 +68,6 @@ public:
+ 
+   ////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ private:
+ 
+diff --git a/model/xgpon-olt-conn-manager.cc b/model/xgpon-olt-conn-manager.cc
+index dec8e25..1630bcc 100644
+--- a/model/xgpon-olt-conn-manager.cc
++++ b/model/xgpon-olt-conn-manager.cc
+@@ -38,11 +38,7 @@ XgponOltConnManager::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltConnManager::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -91,7 +87,7 @@ XgponOltConnManager::AddOneUsTcont (const Ptr<XgponTcontOlt>& tcont, uint16_t on
+   NS_ASSERT_MSG((onuId<1023), "ONU-ID is too large (unlawful)!!!");
+ 
+   const Ptr<XgponOltConnPerOnu>& onu  = GetOneOnu4ConnsById (onuId);
+-  if(onu != 0)
++  if(onu !=nullptr)
+   {
+     NS_ASSERT_MSG((tcont->GetAllocId()<16384), "Alloc-ID is too large (unlawful)!!!");
+ 
+@@ -112,7 +108,7 @@ XgponOltConnManager::AddOneUsConn (const Ptr<XgponConnectionReceiver>& conn, uin
+   Ptr<XgponQosParameters> qosParameters = tcont->GetQosParameters();
+   m_tcontsType[allocId] = qosParameters->GetTcontType();
+ 
+-  if(tcont != 0) tcont->AddOneConnection(conn);
++  if(tcont !=nullptr) tcont->AddOneConnection(conn);
+ }
+ 
+ 
+@@ -131,7 +127,7 @@ XgponOltConnManager::GetNumberOfOnus ()
+   uint32_t numOnus=0;
+   
+   for(uint32_t i=0;i<m_onus.size();i++)
+-    if(m_onus[i]!=0)
++    if(m_onus[i]!=nullptr)
+       numOnus++;
+ 
+   return numOnus;
+@@ -147,7 +143,7 @@ XgponOltConnManager::GetNumberOfTconts ()
+ 
+   for(uint32_t i=0; i<m_onus.size(); i++)
+   {
+-    if(m_onus[i]!=0) numTconts += m_onus[i]->GetNumberOfTconts();   
++    if(m_onus[i]!=nullptr) numTconts += m_onus[i]->GetNumberOfTconts();   
+   }
+ 
+   return numTconts;
+diff --git a/model/xgpon-olt-conn-manager.h b/model/xgpon-olt-conn-manager.h
+index bc78c77..349a643 100644
+--- a/model/xgpon-olt-conn-manager.h
++++ b/model/xgpon-olt-conn-manager.h
+@@ -132,7 +132,6 @@ public:
+ 
+   ////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-conn-per-onu.cc b/model/xgpon-olt-conn-per-onu.cc
+index b80895e..1c7363e 100644
+--- a/model/xgpon-olt-conn-per-onu.cc
++++ b/model/xgpon-olt-conn-per-onu.cc
+@@ -38,11 +38,7 @@ XgponOltConnPerOnu::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltConnPerOnu::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-conn-per-onu.h b/model/xgpon-olt-conn-per-onu.h
+index 881adb9..d24c5ba 100644
+--- a/model/xgpon-olt-conn-per-onu.h
++++ b/model/xgpon-olt-conn-per-onu.h
+@@ -67,7 +67,6 @@ public:
+ 
+   ////////////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-olt-dba-engine-ebu.cc b/model/xgpon-olt-dba-engine-ebu.cc
+index a943d55..25d3909 100644
+--- a/model/xgpon-olt-dba-engine-ebu.cc
++++ b/model/xgpon-olt-dba-engine-ebu.cc
+@@ -53,11 +53,7 @@ XgponOltDbaEngineEbu::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId
+-XgponOltDbaEngineEbu::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-dba-engine-ebu.h b/model/xgpon-olt-dba-engine-ebu.h
+index 40e1735..8b6bcf3 100644
+--- a/model/xgpon-olt-dba-engine-ebu.h
++++ b/model/xgpon-olt-dba-engine-ebu.h
+@@ -84,7 +84,6 @@ public:
+ 
+   //Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+   void DoInitialize(void);
+ 
+diff --git a/model/xgpon-olt-dba-engine-giant.cc b/model/xgpon-olt-dba-engine-giant.cc
+index d32996f..99565db 100644
+--- a/model/xgpon-olt-dba-engine-giant.cc
++++ b/model/xgpon-olt-dba-engine-giant.cc
+@@ -53,11 +53,7 @@ XgponOltDbaEngineGiant::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId
+-XgponOltDbaEngineGiant::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-dba-engine-giant.h b/model/xgpon-olt-dba-engine-giant.h
+index 11b6095..576f1f4 100644
+--- a/model/xgpon-olt-dba-engine-giant.h
++++ b/model/xgpon-olt-dba-engine-giant.h
+@@ -83,7 +83,6 @@ public:
+ 
+   //Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+   void DoInitialize(void);
+ 
+diff --git a/model/xgpon-olt-dba-engine-round-robin.cc b/model/xgpon-olt-dba-engine-round-robin.cc
+index 3136929..831b46b 100644
+--- a/model/xgpon-olt-dba-engine-round-robin.cc
++++ b/model/xgpon-olt-dba-engine-round-robin.cc
+@@ -51,11 +51,7 @@ XgponOltDbaEngineRoundRobin::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponOltDbaEngineRoundRobin::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -105,7 +101,7 @@ XgponOltDbaEngineRoundRobin::GetFirstTcontOlt ( )
+ {
+ 
+   m_firstTcontOlt = m_usAllTconts[m_lastScheduledTcontIndex];
+-  NS_ASSERT_MSG((m_firstTcontOlt!=0), "There is no T-CONT in the network!!!");
++  NS_ASSERT_MSG((m_firstTcontOlt!=nullptr), "There is no T-CONT in the network!!!");
+   
+   return m_firstTcontOlt;
+ }
+diff --git a/model/xgpon-olt-dba-engine-round-robin.h b/model/xgpon-olt-dba-engine-round-robin.h
+index 8573656..d587d06 100644
+--- a/model/xgpon-olt-dba-engine-round-robin.h
++++ b/model/xgpon-olt-dba-engine-round-robin.h
+@@ -62,7 +62,6 @@ public:
+ 
+   ///////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ private:
+ 
+diff --git a/model/xgpon-olt-dba-engine-xgiant.cc b/model/xgpon-olt-dba-engine-xgiant.cc
+index 7ff0a0e..15e9e77 100644
+--- a/model/xgpon-olt-dba-engine-xgiant.cc
++++ b/model/xgpon-olt-dba-engine-xgiant.cc
+@@ -53,11 +53,7 @@ XgponOltDbaEngineXgiant::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId
+-XgponOltDbaEngineXgiant::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-dba-engine-xgiant.h b/model/xgpon-olt-dba-engine-xgiant.h
+index c7f9df4..98c0f38 100644
+--- a/model/xgpon-olt-dba-engine-xgiant.h
++++ b/model/xgpon-olt-dba-engine-xgiant.h
+@@ -60,7 +60,6 @@ public:
+ 
+   //Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+   void DoInitialize(void);
+ 
+diff --git a/model/xgpon-olt-dba-engine-xgiantdeficit.cc b/model/xgpon-olt-dba-engine-xgiantdeficit.cc
+index cc1fe98..0fbcf55 100644
+--- a/model/xgpon-olt-dba-engine-xgiantdeficit.cc
++++ b/model/xgpon-olt-dba-engine-xgiantdeficit.cc
+@@ -52,11 +52,7 @@ XgponOltDbaEngineXgiantDeficit::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId
+-XgponOltDbaEngineXgiantDeficit::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-dba-engine-xgiantdeficit.h b/model/xgpon-olt-dba-engine-xgiantdeficit.h
+index 551b0db..3dbb510 100644
+--- a/model/xgpon-olt-dba-engine-xgiantdeficit.h
++++ b/model/xgpon-olt-dba-engine-xgiantdeficit.h
+@@ -61,7 +61,6 @@ public:
+ 
+   //Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+   void DoInitialize(void);
+ 
+diff --git a/model/xgpon-olt-dba-engine-xgiantprop.cc b/model/xgpon-olt-dba-engine-xgiantprop.cc
+index 3218078..2fed4ca 100644
+--- a/model/xgpon-olt-dba-engine-xgiantprop.cc
++++ b/model/xgpon-olt-dba-engine-xgiantprop.cc
+@@ -50,11 +50,7 @@ XgponOltDbaEngineXgiantProp::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId
+-XgponOltDbaEngineXgiantProp::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponOltDbaEngineXgiantProp::XgponOltDbaEngineXgiantProp () : XgponOltDbaEngine(),
+diff --git a/model/xgpon-olt-dba-engine-xgiantprop.h b/model/xgpon-olt-dba-engine-xgiantprop.h
+index 1e60d9d..155213c 100644
+--- a/model/xgpon-olt-dba-engine-xgiantprop.h
++++ b/model/xgpon-olt-dba-engine-xgiantprop.h
+@@ -62,7 +62,6 @@ public:
+ 
+   //Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+   void DoInitialize(void);
+ 
+diff --git a/model/xgpon-olt-dba-engine.cc b/model/xgpon-olt-dba-engine.cc
+index dc1c9e6..9c51015 100644
+--- a/model/xgpon-olt-dba-engine.cc
++++ b/model/xgpon-olt-dba-engine.cc
+@@ -43,11 +43,7 @@ XgponOltDbaEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponOltDbaEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -76,7 +72,7 @@ XgponOltDbaEngine::ReceiveStatusReport (const Ptr<XgponXgtcDbru>& report, uint16
+   NS_LOG_FUNCTION(this);
+ 
+   const Ptr<XgponTcontOlt>& tcont = (m_device->GetConnManager( ))->GetTcontById (allocId);
+-  if(tcont != 0)
++  if(tcont !=nullptr)
+   {
+     uint64_t nowNano = Simulator::Now().GetNanoSeconds();
+     tcont->ReceiveStatusReport (report, nowNano);
+@@ -125,7 +121,7 @@ XgponOltDbaEngine::GenerateBwMap ()  //unit: word; we assume that multiple-threa
+ 			//std::cout << "oltDBA,atMicro," << nowNano/1000 << ",bytesToAssign," << size2Assign*4 << ",allocId," << tcontOlt->GetAllocId() << std::endl;
+ 			      
+ 			Ptr<XgponOltDbaPerBurstInfo> perBurstInfo = m_bursts.GetBurstInfo4TcontOlt(tcontOlt);      
+-      if(perBurstInfo!=0)
++      if(perBurstInfo!=nullptr)
+       {
+         SetServedTcont(tcontOlt->GetAllocId());
+         const Ptr<XgponLinkInfo>& linkInfo = ploamEngine->GetLinkInfo(tcontOlt->GetOnuId());
+@@ -143,7 +139,7 @@ XgponOltDbaEngine::GenerateBwMap ()  //unit: word; we assume that multiple-threa
+         }
+         else
+         {
+-          if(perBurstInfo->FindBwAlloc(tcontOlt)==0)//bwalloc not already present
++          if(perBurstInfo->FindBwAlloc(tcontOlt)==nullptr)//bwalloc not already present
+           {
+             //Create the bwalloc
+             Ptr<XgponXgtcBwAllocation> bwAlloc = Create<XgponXgtcBwAllocation> (tcontOlt->GetAllocId(), true, linkInfo->GetPloamExistAtOnu4OLT(), 0xFFFF, size2Assign, 0, 0);
+@@ -241,7 +237,7 @@ XgponOltDbaEngine::GetProfile4BurstFromChannel(uint64_t time)
+   NS_LOG_FUNCTION(this);
+ 
+   Ptr<XgponXgtcBwmap> map = GetBwMap4CurrentBurst (time);
+-  NS_ASSERT_MSG((map!=0), "There is no corresponding bwmap for this burst!!!");
++  NS_ASSERT_MSG((map!=nullptr), "There is no corresponding bwmap for this burst!!!");
+ 
+   uint32_t first = GetIndexOfBurstFirstBwAllocation (map, time);
+   NS_ASSERT_MSG((first < map->GetNumberOfBwAllocation()), "strange index of the corresponding bwallocation!!!");
+diff --git a/model/xgpon-olt-dba-engine.h b/model/xgpon-olt-dba-engine.h
+index f4565fe..06fddd5 100644
+--- a/model/xgpon-olt-dba-engine.h
++++ b/model/xgpon-olt-dba-engine.h
+@@ -134,7 +134,6 @@ public:
+ 
+   //////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-ds-scheduler-round-robin.cc b/model/xgpon-olt-ds-scheduler-round-robin.cc
+index c1ca796..8123fcc 100644
+--- a/model/xgpon-olt-ds-scheduler-round-robin.cc
++++ b/model/xgpon-olt-ds-scheduler-round-robin.cc
+@@ -43,11 +43,7 @@ XgponOltDsSchedulerRoundRobin::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponOltDsSchedulerRoundRobin::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-ds-scheduler-round-robin.h b/model/xgpon-olt-ds-scheduler-round-robin.h
+index f978241..8354466 100644
+--- a/model/xgpon-olt-ds-scheduler-round-robin.h
++++ b/model/xgpon-olt-ds-scheduler-round-robin.h
+@@ -68,7 +68,6 @@ public:
+ 
+   //////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-olt-ds-scheduler.cc b/model/xgpon-olt-ds-scheduler.cc
+index 95c51b7..ccf215e 100644
+--- a/model/xgpon-olt-ds-scheduler.cc
++++ b/model/xgpon-olt-ds-scheduler.cc
+@@ -39,11 +39,7 @@ XgponOltDsScheduler::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponOltDsScheduler::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-ds-scheduler.h b/model/xgpon-olt-ds-scheduler.h
+index fa33e44..25e2fba 100644
+--- a/model/xgpon-olt-ds-scheduler.h
++++ b/model/xgpon-olt-ds-scheduler.h
+@@ -73,7 +73,6 @@ public:
+ 
+   //////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ protected:
+diff --git a/model/xgpon-olt-engine.cc b/model/xgpon-olt-engine.cc
+index aaa9320..24d24e4 100644
+--- a/model/xgpon-olt-engine.cc
++++ b/model/xgpon-olt-engine.cc
+@@ -38,11 +38,7 @@ XgponOltEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -64,7 +60,7 @@ XgponOltEngine::SetXgponOltNetDevice (const Ptr<XgponOltNetDevice>& device)
+ const Ptr<XgponOltNetDevice>& 
+ XgponOltEngine::GetXgponOltNetDevice ( )
+ {
+-  NS_ASSERT_MSG((m_device!=0), "Network device has not been set yet.");
++  NS_ASSERT_MSG((m_device!=nullptr), "Network device has not been set yet.");
+   return m_device;
+ }
+ 
+diff --git a/model/xgpon-olt-engine.h b/model/xgpon-olt-engine.h
+index fb7823a..9bdb16b 100644
+--- a/model/xgpon-olt-engine.h
++++ b/model/xgpon-olt-engine.h
+@@ -52,7 +52,6 @@ public:
+ 
+   ///////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-framing-engine.cc b/model/xgpon-olt-framing-engine.cc
+index 7d61c5c..a53b45e 100644
+--- a/model/xgpon-olt-framing-engine.cc
++++ b/model/xgpon-olt-framing-engine.cc
+@@ -46,11 +46,7 @@ XgponOltFramingEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltFramingEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -115,7 +111,7 @@ XgponOltFramingEngine::ParseXgtcUpstreamBurst (XgponXgtcUsBurst& burst)
+   //find the BWmap in which this burst was scheduled
+   const Ptr<XgponOltDbaEngine>& dbaEngine = m_device->GetDbaEngine ( );
+   Ptr<XgponXgtcBwmap> bwmap = dbaEngine->GetBwMap4CurrentBurst (nowNano);
+-  NS_ASSERT_MSG((bwmap!=0), "Cannot find the corresponding Bwmap of this upstream burst.");
++  NS_ASSERT_MSG((bwmap!=nullptr), "Cannot find the corresponding Bwmap of this upstream burst.");
+ 
+ 
+   //find whether there is PLOAM in the header based on the BWmap stored at the OLT side and process if exists  
+@@ -143,7 +139,7 @@ XgponOltFramingEngine::ParseXgtcUpstreamBurst (XgponXgtcUsBurst& burst)
+ 
+     uint16_t allocId = bwAlloc->GetAllocId ( );
+     const Ptr<XgponTcontOlt>& tcontOlt = connManager->GetTcontById(allocId);
+-    NS_ASSERT_MSG(((tcontOlt!=0) && (tcontOlt->GetOnuId()==onuId)), "Cannot find the corresponding Bwmap of this upstream burst.");
++    NS_ASSERT_MSG(((tcontOlt!=nullptr) && (tcontOlt->GetOnuId()==onuId)), "Cannot find the corresponding Bwmap of this upstream burst.");
+ 
+     //queue status report
+     if(bwAlloc->GetDbruFlag ()) dbaEngine->ReceiveStatusReport(alloc->GetDbru(), onuId, allocId);
+diff --git a/model/xgpon-olt-framing-engine.h b/model/xgpon-olt-framing-engine.h
+index a85a3df..d29f95a 100644
+--- a/model/xgpon-olt-framing-engine.h
++++ b/model/xgpon-olt-framing-engine.h
+@@ -58,7 +58,6 @@ public:
+ 
+   /////////////////////////////////////////////////////Required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ };
+ 
+diff --git a/model/xgpon-olt-net-device.cc b/model/xgpon-olt-net-device.cc
+index 3c9b6f7..96fda75 100644
+--- a/model/xgpon-olt-net-device.cc
++++ b/model/xgpon-olt-net-device.cc
+@@ -67,11 +67,7 @@ XgponOltNetDevice::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId 
+-XgponOltNetDevice::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId();
+-}
++
+ 
+ 
+ 
+@@ -149,7 +145,7 @@ XgponOltNetDevice::DoSend (const Ptr<Packet>& packet, const Address& dest, uint1
+   dstAddress=ipHeader.GetDestination();  
+ 
+   const Ptr<XgponConnectionSender>& conn=m_oltConnManager->FindDsConnByAddress(dstAddress);	
+-  if(conn == 0) return false;
++  if(conn ==nullptr) return false;
+   else
+   {
+     return conn->ReceiveUpperLayerSdu(packet);
+diff --git a/model/xgpon-olt-net-device.h b/model/xgpon-olt-net-device.h
+index bd278bd..3a05fb9 100644
+--- a/model/xgpon-olt-net-device.h
++++ b/model/xgpon-olt-net-device.h
+@@ -98,7 +98,6 @@ public:
+ 
+   //////////////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+@@ -153,7 +152,7 @@ private:
+ inline const Ptr<XgponOltConnManager>& 
+ XgponOltNetDevice::GetConnManager ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltConnManager!=0), "ConnManager has not been set yet.");
++  NS_ASSERT_MSG((m_oltConnManager!=nullptr), "ConnManager has not been set yet.");
+   return m_oltConnManager;
+ }
+ inline void 
+@@ -165,7 +164,7 @@ XgponOltNetDevice::SetConnManager (const Ptr<XgponOltConnManager>& oltConnManage
+ inline const Ptr<XgponOltDsScheduler>&
+ XgponOltNetDevice::GetDsScheduler ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltDsScheduler!=0), "Downstream Scheduler has not been set yet.");
++  NS_ASSERT_MSG((m_oltDsScheduler!=nullptr), "Downstream Scheduler has not been set yet.");
+   return m_oltDsScheduler;
+ }
+ inline void 
+@@ -177,7 +176,7 @@ XgponOltNetDevice::SetDsScheduler (const Ptr<XgponOltDsScheduler>& oltDsSchedule
+ inline const Ptr<XgponOltDbaEngine>& 
+ XgponOltNetDevice::GetDbaEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltDbaEngine!=0), "Dba Engine has not been set yet.");
++  NS_ASSERT_MSG((m_oltDbaEngine!=nullptr), "Dba Engine has not been set yet.");
+   return m_oltDbaEngine;
+ }
+ inline void 
+@@ -189,7 +188,7 @@ XgponOltNetDevice::SetDbaEngine (const Ptr<XgponOltDbaEngine>& oltDbaEngine)
+ inline const Ptr<XgponOltPloamEngine>& 
+ XgponOltNetDevice::GetPloamEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltPloamEngine!=0), "Ploam Engine has not been set yet.");
++  NS_ASSERT_MSG((m_oltPloamEngine!=nullptr), "Ploam Engine has not been set yet.");
+   return m_oltPloamEngine;
+ }
+ inline void 
+@@ -201,7 +200,7 @@ XgponOltNetDevice::SetPloamEngine (const Ptr<XgponOltPloamEngine>& oltPloamEngin
+ inline const Ptr<XgponOltFramingEngine>& 
+ XgponOltNetDevice::GetFramingEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltFramingEngine!=0), "Framing Engine has not been set yet.");
++  NS_ASSERT_MSG((m_oltFramingEngine!=nullptr), "Framing Engine has not been set yet.");
+   return m_oltFramingEngine;
+ }
+ inline void 
+@@ -221,7 +220,7 @@ XgponOltNetDevice::SetPhyAdapter (const Ptr<XgponOltPhyAdapter>& phyAdapter)
+ inline const Ptr<XgponOltPhyAdapter>& 
+ XgponOltNetDevice::GetPhyAdapter ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltPhyAdapter!=0), "Phy Adapter has not been set yet.");
++  NS_ASSERT_MSG((m_oltPhyAdapter!=nullptr), "Phy Adapter has not been set yet.");
+   return m_oltPhyAdapter;
+ }
+ 
+@@ -233,7 +232,7 @@ XgponOltNetDevice::SetXgemEngine (const Ptr<XgponOltXgemEngine>& engine)
+ inline const Ptr<XgponOltXgemEngine>& 
+ XgponOltNetDevice::GetXgemEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltXgemEngine!=0), "Xgem engine has not been set yet.");
++  NS_ASSERT_MSG((m_oltXgemEngine!=nullptr), "Xgem engine has not been set yet.");
+   return m_oltXgemEngine;
+ }
+ 
+@@ -245,7 +244,7 @@ XgponOltNetDevice::SetOmciEngine (const Ptr<XgponOltOmciEngine>& engine)
+ inline const Ptr<XgponOltOmciEngine>& 
+ XgponOltNetDevice::GetOmciEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_oltOmciEngine!=0), "Omci engine has not been set yet.");
++  NS_ASSERT_MSG((m_oltOmciEngine!=nullptr), "Omci engine has not been set yet.");
+   return m_oltOmciEngine;
+ }
+ 
+diff --git a/model/xgpon-olt-omci-engine.cc b/model/xgpon-olt-omci-engine.cc
+index b93bf1b..fb87e62 100644
+--- a/model/xgpon-olt-omci-engine.cc
++++ b/model/xgpon-olt-omci-engine.cc
+@@ -42,11 +42,7 @@ XgponOltOmciEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltOmciEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -84,7 +80,7 @@ XgponOltOmciEngine::GenerateOmciPacket4Transmit (uint16_t type, void * info)
+   uint16_t onuId = 11;
+ 
+   Ptr<XgponConnectionSender> conn=connManager->FindDsOmciConnByOnuId(onuId);
+-  if(conn!=0) conn->ReceiveUpperLayerSdu(pkt);
++  if(conn!=nullptr) conn->ReceiveUpperLayerSdu(pkt);
+   return;
+ }
+ 
+diff --git a/model/xgpon-olt-omci-engine.h b/model/xgpon-olt-omci-engine.h
+index 88a49c9..983f625 100644
+--- a/model/xgpon-olt-omci-engine.h
++++ b/model/xgpon-olt-omci-engine.h
+@@ -65,7 +65,6 @@ public:
+ 
+   /////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-olt-phy-adapter.cc b/model/xgpon-olt-phy-adapter.cc
+index 24da0c4..7c5e940 100644
+--- a/model/xgpon-olt-phy-adapter.cc
++++ b/model/xgpon-olt-phy-adapter.cc
+@@ -42,11 +42,7 @@ XgponOltPhyAdapter::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltPhyAdapter::GetInstanceTypeId () const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-phy-adapter.h b/model/xgpon-olt-phy-adapter.h
+index bb9d170..0114e4b 100644
+--- a/model/xgpon-olt-phy-adapter.h
++++ b/model/xgpon-olt-phy-adapter.h
+@@ -61,7 +61,6 @@ public:
+ 
+   //////////////////////////////////////Required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-ploam-engine.cc b/model/xgpon-olt-ploam-engine.cc
+index 5a2eae3..27de9f6 100644
+--- a/model/xgpon-olt-ploam-engine.cc
++++ b/model/xgpon-olt-ploam-engine.cc
+@@ -40,11 +40,7 @@ XgponOltPloamEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltPloamEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponOltPloamEngine::XgponOltPloamEngine ():
+diff --git a/model/xgpon-olt-ploam-engine.h b/model/xgpon-olt-ploam-engine.h
+index ed074d0..5958626 100644
+--- a/model/xgpon-olt-ploam-engine.h
++++ b/model/xgpon-olt-ploam-engine.h
+@@ -80,7 +80,6 @@ public:
+ 
+   ////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-olt-xgem-engine.cc b/model/xgpon-olt-xgem-engine.cc
+index d794e5b..32ee612 100644
+--- a/model/xgpon-olt-xgem-engine.cc
++++ b/model/xgpon-olt-xgem-engine.cc
+@@ -45,11 +45,7 @@ XgponOltXgemEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOltXgemEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponOltXgemEngine::XgponOltXgemEngine ()
+@@ -90,7 +86,7 @@ XgponOltXgemEngine::GenerateFramesToTransmit(std::vector<Ptr<XgponXgemFrame> >&
+       uint32_t amountToServe; 
+       const Ptr<XgponConnectionSender>& conn = scheduler->SelectConnToServe (&amountToServe);
+ 
+-      if(conn==0)  //OLT has no data send. Fill with idle XGEM frames
++      if(conn==nullptr)  //OLT has no data send. Fill with idle XGEM frames
+       {
+         while(availableSize>0)
+         {
+@@ -136,7 +132,7 @@ XgponOltXgemEngine::GenerateFramesToTransmit(std::vector<Ptr<XgponXgemFrame> >&
+                                        linkInfo->GetCurrentUsKey(), linkInfo->GetCurrentUsKeyIndex(), doSegmentation);
+           }
+ 
+-          if(frame!=0)
++          if(frame!=nullptr)
+           {
+             if(conn->IsBroadcast()) broadcastXgemFrames.push_back(frame);
+             else 
+@@ -152,7 +148,7 @@ XgponOltXgemEngine::GenerateFramesToTransmit(std::vector<Ptr<XgponXgemFrame> >&
+             ///////////////////////////////update the statistics
+             (m_device->GetStatistics()).m_passToXgponBytes += (frame->GetXgemHeader()).GetPli();
+           }
+-        } while(amountToServe>=16 && frame!=0);
++        } while(amountToServe>=16 && frame!=nullptr);
+       }
+     }
+   }  //end of while 
+@@ -174,7 +170,7 @@ XgponOltXgemEngine::ProcessXgemFramesFromLowerLayer (std::vector<Ptr<XgponXgemFr
+   //used to get key for decryption
+ 
+   const Ptr<XgponTcontOlt>& tcontOlt = connManager->GetTcontById(allocId);
+-  NS_ASSERT_MSG((tcontOlt!=0), "Cannot find the corresponding T-CONT at OLT-side!!!");
++  NS_ASSERT_MSG((tcontOlt!=nullptr), "Cannot find the corresponding T-CONT at OLT-side!!!");
+ 
+   const uint16_t tcontOltType = (uint16_t)tcontOlt->GetTcontType();
+   NS_ASSERT_MSG((tcontOltType!=0), "Invalid TCONT Type when receiving data at OLT-side!!!");
+@@ -195,7 +191,7 @@ XgponOltXgemEngine::ProcessXgemFramesFromLowerLayer (std::vector<Ptr<XgponXgemFr
+       //carry out decryption if needed.
+  
+       Ptr<Packet> sdu = tcontOlt->GetPacket4Reassemble();
+-      if(sdu!=0) { sdu->AddAtEnd(payload); }
++      if(sdu!=nullptr) { sdu->AddAtEnd(payload); }
+       else { sdu = payload; }
+ 
+       if(xgemHeader.GetLastFragmentFlag()==0) //save back for further reassemble
+diff --git a/model/xgpon-olt-xgem-engine.h b/model/xgpon-olt-xgem-engine.h
+index 9c3190f..6a52ca0 100644
+--- a/model/xgpon-olt-xgem-engine.h
++++ b/model/xgpon-olt-xgem-engine.h
+@@ -72,7 +72,6 @@ public:
+ 
+   /*Functions required by NS-3*/
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 	
+ private:
+ 
+diff --git a/model/xgpon-onu-conn-manager-flexible.cc b/model/xgpon-onu-conn-manager-flexible.cc
+index df79eed..fcd1046 100644
+--- a/model/xgpon-onu-conn-manager-flexible.cc
++++ b/model/xgpon-onu-conn-manager-flexible.cc
+@@ -41,11 +41,7 @@ XgponOnuConnManagerFlexible::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuConnManagerFlexible::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponOnuConnManagerFlexible::XgponOnuConnManagerFlexible () 
+@@ -91,7 +87,7 @@ XgponOnuConnManagerFlexible::AddOneUsConn (const Ptr<XgponConnectionSender>& con
+   NS_LOG_FUNCTION(this);
+ 
+   const Ptr<XgponTcontOnu>& tcont = GetTcontById (allocId);
+-  if(tcont != 0)
++  if(tcont !=nullptr)
+   {
+     tcont->AddOneConnection (conn);    
+     m_usConnsAddressIndex.insert ( std::pair<Address, Ptr<XgponConnectionSender> >(conn->GetUpperLayerAddr(),conn) );
+diff --git a/model/xgpon-onu-conn-manager-flexible.h b/model/xgpon-onu-conn-manager-flexible.h
+index e11d295..2da2614 100644
+--- a/model/xgpon-onu-conn-manager-flexible.h
++++ b/model/xgpon-onu-conn-manager-flexible.h
+@@ -94,7 +94,6 @@ public:
+ 
+   ///////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-conn-manager-speed.cc b/model/xgpon-onu-conn-manager-speed.cc
+index 08cc0a1..7230f43 100644
+--- a/model/xgpon-onu-conn-manager-speed.cc
++++ b/model/xgpon-onu-conn-manager-speed.cc
+@@ -44,11 +44,7 @@ XgponOnuConnManagerSpeed::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuConnManagerSpeed::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -108,7 +104,7 @@ XgponOnuConnManagerSpeed::AddOneUsConn (const Ptr<XgponConnectionSender>& conn,
+   NS_LOG_FUNCTION(this);
+ 
+   const Ptr<XgponTcontOnu>& tcont = GetTcontById (allocId);
+-  if(tcont != 0)
++  if(tcont !=nullptr)
+   {
+     tcont->AddOneConnection (conn);    
+ 
+diff --git a/model/xgpon-onu-conn-manager-speed.h b/model/xgpon-onu-conn-manager-speed.h
+index 68d3fb7..f4ef078 100644
+--- a/model/xgpon-onu-conn-manager-speed.h
++++ b/model/xgpon-onu-conn-manager-speed.h
+@@ -100,7 +100,6 @@ public:
+ 
+   ///////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-onu-conn-manager.cc b/model/xgpon-onu-conn-manager.cc
+index 8aad89c..7522495 100644
+--- a/model/xgpon-onu-conn-manager.cc
++++ b/model/xgpon-onu-conn-manager.cc
+@@ -39,11 +39,7 @@ XgponOnuConnManager::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuConnManager::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-conn-manager.h b/model/xgpon-onu-conn-manager.h
+index b782b8f..fa9c4d0 100644
+--- a/model/xgpon-onu-conn-manager.h
++++ b/model/xgpon-onu-conn-manager.h
+@@ -107,7 +107,6 @@ public:
+ 
+   ///////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-dba-engine.cc b/model/xgpon-onu-dba-engine.cc
+index 17ab311..145b30f 100644
+--- a/model/xgpon-onu-dba-engine.cc
++++ b/model/xgpon-onu-dba-engine.cc
+@@ -40,11 +40,7 @@ XgponOnuDbaEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponOnuDbaEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -92,7 +88,7 @@ XgponOnuDbaEngine::ProcessBwMap (const Ptr<XgponXgtcBwmap>& bwmap)
+     uint16_t allocId = bwAlloc->GetAllocId();
+ 
+     const Ptr<XgponTcontOnu>& tcontOnu = connManager->GetTcontById(allocId);
+-    if(tcontOnu!=0)
++    if(tcontOnu!=nullptr)
+     {
+       tcontOnu->ReceiveBwAllocation (bwAlloc, nowNano);
+ 
+@@ -102,7 +98,7 @@ XgponOnuDbaEngine::ProcessBwMap (const Ptr<XgponXgtcBwmap>& bwmap)
+ 
+         uint16_t burstIndex = bwAlloc->GetBurstProfileIndex ();
+         const Ptr<XgponBurstProfile>& profile = linkInfo->GetProfileByIndex (burstIndex);
+-        NS_ASSERT_MSG((profile!=0), "the corresponding burst profile cannot be found!!!");
++        NS_ASSERT_MSG((profile!=nullptr), "the corresponding burst profile cannot be found!!!");
+ 
+         //start_time doesn't consider preamble and delimiter, and its unit is word
+         uint64_t tmpLen = profile->GetPreambleLen () + profile->GetDelimiterLen ();
+diff --git a/model/xgpon-onu-dba-engine.h b/model/xgpon-onu-dba-engine.h
+index ac45e11..14a8e51 100644
+--- a/model/xgpon-onu-dba-engine.h
++++ b/model/xgpon-onu-dba-engine.h
+@@ -67,7 +67,6 @@ public:
+ 
+   //////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-onu-engine.cc b/model/xgpon-onu-engine.cc
+index bd06747..ea3fd22 100644
+--- a/model/xgpon-onu-engine.cc
++++ b/model/xgpon-onu-engine.cc
+@@ -38,11 +38,7 @@ XgponOnuEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -64,7 +60,7 @@ XgponOnuEngine::SetXgponOnuNetDevice (const Ptr<XgponOnuNetDevice>& device)
+ const Ptr<XgponOnuNetDevice>& 
+ XgponOnuEngine::GetXgponOnuNetDevice ( )
+ {
+-  NS_ASSERT_MSG((m_device!=0), "Network device has not been set yet.");
++  NS_ASSERT_MSG((m_device!=nullptr), "Network device has not been set yet.");
+   return m_device;
+ }
+ 
+diff --git a/model/xgpon-onu-engine.h b/model/xgpon-onu-engine.h
+index 03057d1..83e9965 100644
+--- a/model/xgpon-onu-engine.h
++++ b/model/xgpon-onu-engine.h
+@@ -52,7 +52,6 @@ public:
+ 
+   ///////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-framing-engine.cc b/model/xgpon-onu-framing-engine.cc
+index f39857e..1004676 100644
+--- a/model/xgpon-onu-framing-engine.cc
++++ b/model/xgpon-onu-framing-engine.cc
+@@ -42,11 +42,7 @@ XgponOnuFramingEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponOnuFramingEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-framing-engine.h b/model/xgpon-onu-framing-engine.h
+index 1978111..de6dac5 100644
+--- a/model/xgpon-onu-framing-engine.h
++++ b/model/xgpon-onu-framing-engine.h
+@@ -63,7 +63,6 @@ public:
+ 
+   ///////////////////////////////////////////////////////Required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ private:
+ 
+diff --git a/model/xgpon-onu-net-device.cc b/model/xgpon-onu-net-device.cc
+index 435804f..b40a132 100644
+--- a/model/xgpon-onu-net-device.cc
++++ b/model/xgpon-onu-net-device.cc
+@@ -55,11 +55,7 @@ XgponOnuNetDevice::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponOnuNetDevice::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -120,7 +116,7 @@ XgponOnuNetDevice::DoSend (const Ptr<Packet>& packet, const Address& dest, uint1
+   //std::cout << "now at ONU Net Device, allocID: " << conn->GetAllocId() << std::endl;
+   
+   
+-  if(conn==0) return false;
++  if(conn==nullptr) return false;
+   else 
+   {
+     return conn->ReceiveUpperLayerSdu(packet);
+@@ -156,7 +152,7 @@ XgponOnuNetDevice::ProduceAndTransmitUsBurst (const Ptr<XgponXgtcBwmap>& map, ui
+ 
+   //Get the burst profile that should be used by this burst
+   const Ptr<XgponXgtcBwAllocation>& bwAlloc = map->GetBwAllocationByIndex (first);
+-  NS_ASSERT_MSG((bwAlloc!=0), "Cannot find the XgponXgtcBwAllocation used to produce this burst!!!");
++  NS_ASSERT_MSG((bwAlloc!=nullptr), "Cannot find the XgponXgtcBwAllocation used to produce this burst!!!");
+   const Ptr<XgponBurstProfile>& profile = (m_onuPloamEngine->GetLinkInfo ())->GetProfileByIndex (bwAlloc->GetBurstProfileIndex());  
+ 
+   //PHY and PHY_Adapdation sub-layer  
+diff --git a/model/xgpon-onu-net-device.h b/model/xgpon-onu-net-device.h
+index e93101b..1305201 100644
+--- a/model/xgpon-onu-net-device.h
++++ b/model/xgpon-onu-net-device.h
+@@ -117,7 +117,6 @@ public:
+ 
+   ////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+@@ -180,7 +179,7 @@ XgponOnuNetDevice::SetOnuId (uint16_t id)
+ inline const Ptr<XgponOnuConnManager>& 
+ XgponOnuNetDevice::GetConnManager ( ) const
+ {
+-  NS_ASSERT_MSG((m_onuConnManager!=0), "ConnManager has not been set yet.");
++  NS_ASSERT_MSG((m_onuConnManager!=nullptr), "ConnManager has not been set yet.");
+   return m_onuConnManager;
+ }
+ inline void 
+@@ -192,7 +191,7 @@ XgponOnuNetDevice::SetConnManager (const Ptr<XgponOnuConnManager>& onuConnManage
+ inline const Ptr<XgponOnuDbaEngine>& 
+ XgponOnuNetDevice::GetDbaEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_onuDbaEngine!=0), "Dba Engine has not been set yet.");
++  NS_ASSERT_MSG((m_onuDbaEngine!=nullptr), "Dba Engine has not been set yet.");
+   return m_onuDbaEngine;
+ }
+ inline void 
+@@ -204,7 +203,7 @@ XgponOnuNetDevice::SetDbaEngine (const Ptr<XgponOnuDbaEngine>& onuDbaEngine)
+ inline const Ptr<XgponOnuPloamEngine>& 
+ XgponOnuNetDevice::GetPloamEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_onuPloamEngine!=0), "Ploam Engine has not been set yet.");
++  NS_ASSERT_MSG((m_onuPloamEngine!=nullptr), "Ploam Engine has not been set yet.");
+   return m_onuPloamEngine;
+ }
+ inline void 
+@@ -216,7 +215,7 @@ XgponOnuNetDevice::SetPloamEngine (const Ptr<XgponOnuPloamEngine>& onuPloamEngin
+ inline const Ptr<XgponOnuFramingEngine>& 
+ XgponOnuNetDevice::GetFramingEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_onuFramingEngine!=0), "Framing Engine has not been set yet.");
++  NS_ASSERT_MSG((m_onuFramingEngine!=nullptr), "Framing Engine has not been set yet.");
+   return m_onuFramingEngine;
+ }
+ inline void 
+@@ -236,7 +235,7 @@ XgponOnuNetDevice::SetPhyAdapter (const Ptr<XgponOnuPhyAdapter>& phyAdapter)
+ inline const Ptr<XgponOnuPhyAdapter>& 
+ XgponOnuNetDevice::GetPhyAdapter ( ) const
+ {
+-  NS_ASSERT_MSG((m_onuPhyAdapter!=0), "Phy Adapter has not been set yet.");
++  NS_ASSERT_MSG((m_onuPhyAdapter!=nullptr), "Phy Adapter has not been set yet.");
+   return m_onuPhyAdapter;
+ }
+ 
+@@ -248,7 +247,7 @@ XgponOnuNetDevice::SetXgemEngine (const Ptr<XgponOnuXgemEngine>& engine)
+ inline const Ptr<XgponOnuXgemEngine>& 
+ XgponOnuNetDevice::GetXgemEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_onuXgemEngine!=0), "Xgem engine has not been set yet.");
++  NS_ASSERT_MSG((m_onuXgemEngine!=nullptr), "Xgem engine has not been set yet.");
+   return m_onuXgemEngine;
+ }
+ 
+@@ -260,7 +259,7 @@ XgponOnuNetDevice::SetOmciEngine (const Ptr<XgponOnuOmciEngine>& engine)
+ inline const Ptr<XgponOnuOmciEngine>& 
+ XgponOnuNetDevice::GetOmciEngine ( ) const
+ {
+-  NS_ASSERT_MSG((m_onuOmciEngine!=0), "Omci engine has not been set yet.");
++  NS_ASSERT_MSG((m_onuOmciEngine!=nullptr), "Omci engine has not been set yet.");
+   return m_onuOmciEngine;
+ }
+ 
+diff --git a/model/xgpon-onu-omci-engine.cc b/model/xgpon-onu-omci-engine.cc
+index c6db75b..b95b77b 100644
+--- a/model/xgpon-onu-omci-engine.cc
++++ b/model/xgpon-onu-omci-engine.cc
+@@ -40,11 +40,7 @@ XgponOnuOmciEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuOmciEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -78,7 +74,7 @@ XgponOnuOmciEngine::GenerateOmciPacket4Transmit (uint16_t type, void * info)
+   Ptr<XgponOnuConnManager> connManager = onuDevice->GetConnManager ( );
+ 
+   Ptr<XgponConnectionSender> conn=connManager->FindUsOmciConn();
+-  if(conn!=0) conn->ReceiveUpperLayerSdu(pkt);
++  if(conn!=nullptr) conn->ReceiveUpperLayerSdu(pkt);
+   return;
+ }
+ 
+diff --git a/model/xgpon-onu-omci-engine.h b/model/xgpon-onu-omci-engine.h
+index af8db06..4a89439 100644
+--- a/model/xgpon-onu-omci-engine.h
++++ b/model/xgpon-onu-omci-engine.h
+@@ -67,7 +67,6 @@ public:
+ 
+   ////////////////////////////////////////////////////////////////////required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-phy-adapter.cc b/model/xgpon-onu-phy-adapter.cc
+index 34fe972..7f2bdd2 100644
+--- a/model/xgpon-onu-phy-adapter.cc
++++ b/model/xgpon-onu-phy-adapter.cc
+@@ -42,11 +42,7 @@ XgponOnuPhyAdapter::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuPhyAdapter::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -65,7 +61,7 @@ XgponOnuPhyAdapter::ProcessXgponDsFrameFromChannel (const Ptr<XgponDsFrame>& fra
+ {
+   NS_LOG_FUNCTION(this);
+ 
+-  NS_ASSERT_MSG((frame!=0), "The downstream to be processed is zero!!!");
++  NS_ASSERT_MSG((frame!=nullptr), "The downstream to be processed is zero!!!");
+   //FEC and Line decode are omitted here.
+   //We also assume that data is received successfully (w/o error). May change in the future to simulate corruption
+ 
+diff --git a/model/xgpon-onu-phy-adapter.h b/model/xgpon-onu-phy-adapter.h
+index b9e6d5c..1165392 100644
+--- a/model/xgpon-onu-phy-adapter.h
++++ b/model/xgpon-onu-phy-adapter.h
+@@ -63,7 +63,6 @@ public:
+ 
+   //////////////////////////////////////////Required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-onu-ploam-engine.cc b/model/xgpon-onu-ploam-engine.cc
+index 43f0a63..134b6da 100644
+--- a/model/xgpon-onu-ploam-engine.cc
++++ b/model/xgpon-onu-ploam-engine.cc
+@@ -40,11 +40,7 @@ XgponOnuPloamEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuPloamEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-ploam-engine.h b/model/xgpon-onu-ploam-engine.h
+index c3fbc87..a3c0f23 100644
+--- a/model/xgpon-onu-ploam-engine.h
++++ b/model/xgpon-onu-ploam-engine.h
+@@ -75,7 +75,6 @@ public:
+ 
+   /////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+@@ -95,7 +94,7 @@ XgponOnuPloamEngine::SetLinkInfo (const Ptr<XgponLinkInfo>& linkInfo)
+ inline const Ptr<XgponLinkInfo>& 
+ XgponOnuPloamEngine::GetLinkInfo ()
+ {
+-  NS_ASSERT_MSG((m_linkInfo!=0), "Link info has not been set yet.");
++  NS_ASSERT_MSG((m_linkInfo!=nullptr), "Link info has not been set yet.");
+   return m_linkInfo;
+ }
+ 
+diff --git a/model/xgpon-onu-us-scheduler-round-robin.cc b/model/xgpon-onu-us-scheduler-round-robin.cc
+index 8b564ed..2b2fea2 100644
+--- a/model/xgpon-onu-us-scheduler-round-robin.cc
++++ b/model/xgpon-onu-us-scheduler-round-robin.cc
+@@ -44,11 +44,7 @@ XgponOnuUsSchedulerRoundRobin::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuUsSchedulerRoundRobin::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponOnuUsSchedulerRoundRobin::XgponOnuUsSchedulerRoundRobin() : XgponOnuUsScheduler (),
+diff --git a/model/xgpon-onu-us-scheduler-round-robin.h b/model/xgpon-onu-us-scheduler-round-robin.h
+index 48a3993..ddbeac3 100644
+--- a/model/xgpon-onu-us-scheduler-round-robin.h
++++ b/model/xgpon-onu-us-scheduler-round-robin.h
+@@ -67,7 +67,6 @@ public:
+ 
+   ///////////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-onu-us-scheduler.cc b/model/xgpon-onu-us-scheduler.cc
+index b1bdae0..c6f9c0c 100644
+--- a/model/xgpon-onu-us-scheduler.cc
++++ b/model/xgpon-onu-us-scheduler.cc
+@@ -38,11 +38,7 @@ XgponOnuUsScheduler::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuUsScheduler::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -62,7 +58,7 @@ XgponOnuUsScheduler::~XgponOnuUsScheduler ()
+ const Ptr<XgponTcontOnu>& 
+ XgponOnuUsScheduler::GetTcontOnu ( ) const
+ {
+-  NS_ASSERT_MSG((m_tcontOnu!=0), "TCONT-ONU has not been set yet.");
++  NS_ASSERT_MSG((m_tcontOnu!=nullptr), "TCONT-ONU has not been set yet.");
+   return m_tcontOnu;
+ }
+ void 
+diff --git a/model/xgpon-onu-us-scheduler.h b/model/xgpon-onu-us-scheduler.h
+index 16e0e06..8cf92c6 100644
+--- a/model/xgpon-onu-us-scheduler.h
++++ b/model/xgpon-onu-us-scheduler.h
+@@ -74,7 +74,6 @@ public:
+ 
+   ///////////////////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ protected:
+diff --git a/model/xgpon-onu-xgem-engine.cc b/model/xgpon-onu-xgem-engine.cc
+index f6913ba..0c1b252 100644
+--- a/model/xgpon-onu-xgem-engine.cc
++++ b/model/xgpon-onu-xgem-engine.cc
+@@ -44,11 +44,7 @@ XgponOnuXgemEngine::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponOnuXgemEngine::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponOnuXgemEngine::XgponOnuXgemEngine ()
+@@ -93,7 +89,7 @@ XgponOnuXgemEngine::GenerateFramesToTransmit(std::vector<Ptr<XgponXgemFrame> >&
+     {
+       uint32_t amountToServe;
+       conn = scheduler->SelectConnToServe (&amountToServe);
+-      if(conn==0)  //this T-CONT has no data send. fill with idle XGEM frames
++      if(conn==nullptr)  //this T-CONT has no data send. fill with idle XGEM frames
+       {
+         while(availableSize>0)
+         {
+@@ -131,7 +127,7 @@ XgponOnuXgemEngine::GenerateFramesToTransmit(std::vector<Ptr<XgponXgemFrame> >&
+         {
+           frame = XgponXgemRoutines::GenerateXgemFrame (m_device, conn, amountToServe, 
+                                        linkInfo->GetCurrentUsKey(), linkInfo->GetCurrentUsKeyIndex(), doSegmentation);
+-          if(frame!=0)
++          if(frame!=nullptr)
+           {
+             xgemFrames.push_back(frame);
+             currentPayloadSize += frame->GetSerializedSize();
+@@ -140,7 +136,7 @@ XgponOnuXgemEngine::GenerateFramesToTransmit(std::vector<Ptr<XgponXgemFrame> >&
+             ///////////////////////////////update statistics
+             (m_device->GetStatistics()).m_passToXgponBytes += (frame->GetXgemHeader()).GetPli();
+           }
+-        } while(amountToServe>=16 && frame!=0);
++        } while(amountToServe>=16 && frame!=nullptr);
+       }
+     }
+   }  //end of while 
+@@ -178,7 +174,7 @@ XgponOnuXgemEngine::ProcessXgemFramesFromLowerLayer (std::vector<Ptr<XgponXgemFr
+       uint16_t portId = xgemHeader.GetXgemPortId ();
+       const Ptr<XgponConnectionReceiver>& conn = connManager->FindDsConnByXgemPort(portId);
+ 
+-      if(conn!=0)  //whether this XGEM frame is for this ONU
++      if(conn!=nullptr)  //whether this XGEM frame is for this ONU
+       {
+         const Ptr<Packet>& payload = (*it)->GetData();
+         NS_ASSERT_MSG((payload->GetSize() > 0), "Data length should not be zero!!!");
+@@ -187,7 +183,7 @@ XgponOnuXgemEngine::ProcessXgemFramesFromLowerLayer (std::vector<Ptr<XgponXgemFr
+         //carry out decryption if needed.
+  
+         Ptr<Packet> sdu = conn->GetPacket4Reassemble();
+-        if(sdu!=0) { sdu->AddAtEnd(payload); }
++        if(sdu!=nullptr) { sdu->AddAtEnd(payload); }
+         else { sdu = payload; }
+ 
+         if(xgemHeader.GetLastFragmentFlag()==0) //save back for further reassemble
+diff --git a/model/xgpon-onu-xgem-engine.h b/model/xgpon-onu-xgem-engine.h
+index ee40673..254bd20 100644
+--- a/model/xgpon-onu-xgem-engine.h
++++ b/model/xgpon-onu-xgem-engine.h
+@@ -64,7 +64,6 @@ public:
+ 
+   //////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-phy.cc b/model/xgpon-phy.cc
+index 7fd8fcd..218aae5 100644
+--- a/model/xgpon-phy.cc
++++ b/model/xgpon-phy.cc
+@@ -88,11 +88,7 @@ XgponPhy::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId
+-XgponPhy::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-phy.h b/model/xgpon-phy.h
+index 8a096ba..cf985f4 100644
+--- a/model/xgpon-phy.h
++++ b/model/xgpon-phy.h
+@@ -100,7 +100,6 @@ public:
+ 
+   /////////////////////////////////////////////Required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ protected:
+diff --git a/model/xgpon-qos-parameters.cc b/model/xgpon-qos-parameters.cc
+index 114867a..8e51253 100644
+--- a/model/xgpon-qos-parameters.cc
++++ b/model/xgpon-qos-parameters.cc
+@@ -74,11 +74,7 @@ XgponQosParameters::GetTypeId (void)
+ 
+   return tid;
+ }
+-TypeId
+-XgponQosParameters::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+diff --git a/model/xgpon-qos-parameters.h b/model/xgpon-qos-parameters.h
+index 84bdbda..9b804bc 100644
+--- a/model/xgpon-qos-parameters.h
++++ b/model/xgpon-qos-parameters.h
+@@ -97,7 +97,6 @@ public:
+ 
+   //////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ private:
+diff --git a/model/xgpon-queue.cc b/model/xgpon-queue.cc
+index 447dbf9..c366f0b 100644
+--- a/model/xgpon-queue.cc
++++ b/model/xgpon-queue.cc
+@@ -61,7 +61,7 @@ XgponQueue::GetTypeId (void)
+     .AddAttribute ("Mode", 
+                    "Whether to use bytes (see MaxBytes) or packets (see MaxPackets) as the maximum queue size metric.",
+                    EnumValue (XGPON_QUEUE_MODE_BYTES),
+-                   MakeEnumAccessor (&XgponQueue::SetMode),
++                   MakeEnumAccessor<XgponQueue::XgponQueueMode> (&XgponQueue::SetMode),
+                    MakeEnumChecker (XGPON_QUEUE_MODE_BYTES, "XGPON_QUEUE_MODE_BYTES",
+                                     XGPON_QUEUE_MODE_PACKETS, "XGPON_QUEUE_MODE_PACKETS"))
+     .AddAttribute ("MaxPackets", 
+@@ -85,11 +85,7 @@ XgponQueue::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId
+-XgponQueue::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -150,7 +146,7 @@ XgponQueue::Dequeue (void)
+ 
+   const Ptr<Packet> packet = DoDequeue ();
+ 
+-  if (packet != 0)
++  if (packet !=nullptr)
+     {
+       NS_ASSERT (m_nBytes >= packet->GetSize ());
+       NS_ASSERT (m_nPackets > 0);
+@@ -188,7 +184,7 @@ XgponQueue::Drop (const Ptr<Packet>& p)
+ void
+ XgponQueue::PushFrontRemainingSegment (const Ptr<Packet>& pkt)
+ {
+-  NS_ASSERT_MSG((m_remainingSegment ==0), "Something is WRONG!!! Segments exist.");
++  NS_ASSERT_MSG((m_remainingSegment ==nullptr), "Something is WRONG!!! Segments exist.");
+ 
+   //We need not worry that the queue will be overflowed.
+   //The segment to be pushed back is just one part of the packet just poped from this queue.
+diff --git a/model/xgpon-queue.h b/model/xgpon-queue.h
+index 6132392..d6ea534 100644
+--- a/model/xgpon-queue.h
++++ b/model/xgpon-queue.h
+@@ -196,7 +196,6 @@ public:
+ 
+   /////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+@@ -284,7 +283,7 @@ XgponQueue::GetMode (void) const
+ inline bool 
+ XgponQueue::IsSegmentationRunning ( ) const
+ {
+-  return (m_remainingSegment!=0);
++  return (m_remainingSegment!=nullptr);
+ }
+ 
+ inline const Ptr<const Packet>
+@@ -329,7 +328,7 @@ XgponQueue::GetBufOccupancy4Scheduling ( )
+ inline uint32_t 
+ XgponQueue::GetFragBufOccupancy4Scheduling ( )
+ {
+-  if(m_remainingSegment!=0) return CalculatePacketSize4Scheduling(m_remainingSegment->GetSize());
++  if(m_remainingSegment!=nullptr) return CalculatePacketSize4Scheduling(m_remainingSegment->GetSize());
+   else return 0;
+ }
+ 
+diff --git a/model/xgpon-tcont-olt.cc b/model/xgpon-tcont-olt.cc
+index c4ed8ec..2d3c157 100644
+--- a/model/xgpon-tcont-olt.cc
++++ b/model/xgpon-tcont-olt.cc
+@@ -43,11 +43,7 @@ XgponTcontOlt::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponTcontOlt::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ 
+@@ -169,7 +165,7 @@ XgponTcontOlt::CalculateRemainingDataToServe (uint64_t rtt, uint64_t slotSize)
+   NS_LOG_FUNCTION(this);
+ 
+   const Ptr<XgponXgtcDbru>& dbru = GetLatestBufOccupancyReport ();
+-  if(dbru==0)    return 0;
++  if(dbru==nullptr)    return 0;
+ 
+   uint32_t latestOccupancy = dbru->GetBufOcc ();
+   uint64_t lastReportTime = dbru->GetReceiveTime ();
+diff --git a/model/xgpon-tcont-olt.h b/model/xgpon-tcont-olt.h
+index 26a7e28..da4e5f4 100644
+--- a/model/xgpon-tcont-olt.h
++++ b/model/xgpon-tcont-olt.h
+@@ -130,7 +130,6 @@ public:
+ 
+   ////////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ private:
+   //////////////////////////////////////////////////////Clear history
+@@ -159,7 +158,7 @@ private:
+ inline void 
+ XgponTcontOlt::SetPacket4Reassemble (const Ptr<Packet>& pkt)
+ {
+-  NS_ASSERT_MSG((pkt!=0), "The packet to be reassembled is NULL!!!");
++  NS_ASSERT_MSG((pkt!=nullptr), "The packet to be reassembled is NULL!!!");
+   m_pkt4Reassemble = pkt;
+ }
+ inline const Ptr<Packet>
+@@ -167,7 +166,7 @@ XgponTcontOlt::GetPacket4Reassemble ()
+ {
+   Ptr<Packet> pkt = 0;
+   
+-  if(m_pkt4Reassemble!=0) pkt = m_pkt4Reassemble;
++  if(m_pkt4Reassemble!=nullptr) pkt = m_pkt4Reassemble;
+ 
+   m_pkt4Reassemble = 0;
+ 
+diff --git a/model/xgpon-tcont-onu.cc b/model/xgpon-tcont-onu.cc
+index 5631b5b..69dd194 100644
+--- a/model/xgpon-tcont-onu.cc
++++ b/model/xgpon-tcont-onu.cc
+@@ -48,11 +48,7 @@ XgponTcontOnu::GetTypeId (void)
+   return tid;
+ }
+ 
+-TypeId 
+-XgponTcontOnu::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ 
+ XgponTcontOnu::XgponTcontOnu (): XgponTcont (), m_connections(0), m_usScheduler(0)
+@@ -164,7 +160,7 @@ XgponTcontOnu::ClearOldBandwidthAllocations (uint64_t time)
+ const Ptr<XgponOnuUsScheduler>& 
+ XgponTcontOnu::GetOnuUsScheduler ( ) const
+ {
+-  NS_ASSERT_MSG((m_usScheduler!=0), "Upstream scheduler is not set for this ALLOC-ID!!!");
++  NS_ASSERT_MSG((m_usScheduler!=nullptr), "Upstream scheduler is not set for this ALLOC-ID!!!");
+   return m_usScheduler;
+ }
+ void 
+diff --git a/model/xgpon-tcont-onu.h b/model/xgpon-tcont-onu.h
+index 6f7148e..839b80e 100644
+--- a/model/xgpon-tcont-onu.h
++++ b/model/xgpon-tcont-onu.h
+@@ -85,7 +85,6 @@ public:
+ 
+   ///////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ 
+ 
+diff --git a/model/xgpon-tcont.cc b/model/xgpon-tcont.cc
+index 29ca3c7..f9bb289 100644
+--- a/model/xgpon-tcont.cc
++++ b/model/xgpon-tcont.cc
+@@ -36,11 +36,7 @@ XgponTcont::GetTypeId (void)
+   ;
+   return tid;
+ }
+-TypeId 
+-XgponTcont::GetInstanceTypeId (void) const
+-{
+-  return GetTypeId ();
+-}
++
+ 
+ XgponTcont::XgponTcont ():
+   m_allocId(0),
+diff --git a/model/xgpon-tcont.h b/model/xgpon-tcont.h
+index ec375fa..6e0bab7 100644
+--- a/model/xgpon-tcont.h
++++ b/model/xgpon-tcont.h
+@@ -80,7 +80,6 @@ public:
+   
+   /////////////////////////////////////////////////////////Functions required by NS-3
+   static TypeId GetTypeId (void);
+-  virtual TypeId GetInstanceTypeId (void) const;
+ 
+ protected:  //to be accessible by sub-classes
+ 
+diff --git a/model/xgpon-xgem-routines.cc b/model/xgpon-xgem-routines.cc
+index 26f48a5..f235fb8 100644
+--- a/model/xgpon-xgem-routines.cc
++++ b/model/xgpon-xgem-routines.cc
+@@ -66,7 +66,7 @@ XgponXgemRoutines::GenerateXgemFrame (const Ptr<XgponNetDevice>& device, const P
+ 
+ 
+   Ptr<Packet> sdu = conn->GetOnePacketForTransmit();
+-  if(sdu == 0) return 0;  //all packets had been transmitted.
++  if(sdu ==nullptr) return 0;  //all packets had been transmitted.
+ 
+ 
+   //////////for sdu that will be segmented, only one event is traced for the first segment.

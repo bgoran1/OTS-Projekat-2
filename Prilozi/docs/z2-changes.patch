@@ -1,0 +1,76 @@
+--- /tmp/xgpon-dba-udp-before-z2.cc	2026-12-18 21:27:35.284546839 +0100
++++ examples/xgpon-dba-udp-example.cc	2026-12-18 21:27:46.416548691 +0100
+@@ -69,6 +69,12 @@
+ #include "ns3/flow-monitor-module.h"
+ #include <limits>
+ 
++#include "ns3/xgpon-onu-conn-manager.h"
++#include "ns3/xgpon-tcont-onu.h"
++#include "ns3/xgpon-connection-sender.h"
++#include "ns3/xgpon-queue.h"
++
++
+ 
+ 
+ #define APP_START 0
+@@ -473,6 +479,60 @@
+ 
+   Simulator::Run ();
+ 
++  // OTS Z2: Internal XG-PON device and queue statistics
++  if (traffic_direction == "upstream")
++  {
++    const auto& oltStats = oltDevice->GetStatistics ();
++
++    std::cout << "DEVICE_HEADER,ONU,AcceptedBytes,"
++              << "DeviceDropBytes,OltRxBytes" << std::endl;
++
++    std::cout << "QUEUE_HEADER,ONU,TCONT,Connection,"
++              << "AcceptedPackets,AcceptedBytes,"
++              << "DroppedPackets,DroppedBytes,"
++              << "RemainingPackets,RemainingBytes" << std::endl;
++
++    for (uint16_t i = 0; i < nOnus; i++)
++    {
++      Ptr<XgponOnuNetDevice> onu =
++          DynamicCast<XgponOnuNetDevice> (xgponDevices.Get (i + 1));
++
++      const auto& stats = onu->GetStatistics ();
++
++      std::cout << "DEVICE," << i << ","
++                << stats.m_rxFromUpperLayerBytes << ","
++                << stats.m_overallQueueDropBytes << ","
++                << oltStats.m_usOltBytes[i] << std::endl;
++
++      for (uint16_t k = 1; k <= 4; k++)
++      {
++        uint16_t allocId = k * 1024 + onu->GetOnuId ();
++
++        auto tcont = onu->GetConnManager ()->GetTcontById (allocId);
++
++        if (!tcont)
++          continue;
++
++        for (uint32_t j = 0; j < tcont->GetConnNumber (); j++)
++        {
++          auto queue = tcont->GetConnByIndex (j)->GetXgponQueue ();
++
++          if (!queue)
++            continue;
++
++          std::cout << "QUEUE," << i << "," << k << "," << j << ","
++                    << queue->GetTotalReceivedPackets () << ","
++                    << queue->GetTotalReceivedBytes () << ","
++                    << queue->GetTotalDroppedPackets () << ","
++                    << queue->GetTotalDroppedBytes () << ","
++                    << queue->GetNPackets () << ","
++                    << queue->GetNBytes () << std::endl;
++        }
++      }
++    }
++  }
++
++
+   monitor->CheckForLostPackets ();
+   Ptr<Ipv4FlowClassifier> classifier =
+       DynamicCast<Ipv4FlowClassifier> (flowHelper.GetClassifier ());

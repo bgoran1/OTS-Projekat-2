@@ -1,0 +1,182 @@
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+max_bandwidth of XGPON: 2.24 Gbps
+datarate(Gbps),metro,11.2Gbps,core,11.2Gbps,lastmile,11.2Gbps,perApplication,200Mbps
+xgponIpbase:10.0.0.0, oltNetMask:255.0.0.0
+olt addr: 10.0.0.1
+onu 0 addr:10.0.0.2
+onu 1 addr:10.0.0.3
+onu 2 addr:10.0.0.4
+onu 3 addr:10.0.0.5
+onu 4 addr:10.0.0.6
+queue size at ONU for a 5ms max delay: 746
+Connecting OLT to upstream statistics 
+		UP/DOWNSTREAM ONU-ID = 0	ALLOC-ID = 1024	UP-PORT-ID= 1024	DOWN-PORT-ID = 1024	TCONT-1
+		UP/DOWNSTREAM ONU-ID = 0	ALLOC-ID = 2048	UP-PORT-ID= 2048	DOWN-PORT-ID = 1024	TCONT-2
+		UP/DOWNSTREAM ONU-ID = 0	ALLOC-ID = 3072	UP-PORT-ID= 3072	DOWN-PORT-ID = 1024	TCONT-3
+		UP/DOWNSTREAM ONU-ID = 0	ALLOC-ID = 4096	UP-PORT-ID= 4096	DOWN-PORT-ID = 1024	TCONT-4
+		UP/DOWNSTREAM ONU-ID = 1	ALLOC-ID = 1025	UP-PORT-ID= 1025	DOWN-PORT-ID = 1025	TCONT-1
+		UP/DOWNSTREAM ONU-ID = 1	ALLOC-ID = 2049	UP-PORT-ID= 2049	DOWN-PORT-ID = 1025	TCONT-2
+		UP/DOWNSTREAM ONU-ID = 1	ALLOC-ID = 3073	UP-PORT-ID= 3073	DOWN-PORT-ID = 1025	TCONT-3
+		UP/DOWNSTREAM ONU-ID = 1	ALLOC-ID = 4097	UP-PORT-ID= 4097	DOWN-PORT-ID = 1025	TCONT-4
+		UP/DOWNSTREAM ONU-ID = 2	ALLOC-ID = 1026	UP-PORT-ID= 1026	DOWN-PORT-ID = 1026	TCONT-1
+		UP/DOWNSTREAM ONU-ID = 2	ALLOC-ID = 2050	UP-PORT-ID= 2050	DOWN-PORT-ID = 1026	TCONT-2
+		UP/DOWNSTREAM ONU-ID = 2	ALLOC-ID = 3074	UP-PORT-ID= 3074	DOWN-PORT-ID = 1026	TCONT-3
+		UP/DOWNSTREAM ONU-ID = 2	ALLOC-ID = 4098	UP-PORT-ID= 4098	DOWN-PORT-ID = 1026	TCONT-4
+		UP/DOWNSTREAM ONU-ID = 3	ALLOC-ID = 1027	UP-PORT-ID= 1027	DOWN-PORT-ID = 1027	TCONT-1
+		UP/DOWNSTREAM ONU-ID = 3	ALLOC-ID = 2051	UP-PORT-ID= 2051	DOWN-PORT-ID = 1027	TCONT-2
+		UP/DOWNSTREAM ONU-ID = 3	ALLOC-ID = 3075	UP-PORT-ID= 3075	DOWN-PORT-ID = 1027	TCONT-3
+		UP/DOWNSTREAM ONU-ID = 3	ALLOC-ID = 4099	UP-PORT-ID= 4099	DOWN-PORT-ID = 1027	TCONT-4
+		UP/DOWNSTREAM ONU-ID = 4	ALLOC-ID = 1028	UP-PORT-ID= 1028	DOWN-PORT-ID = 1028	TCONT-1
+		UP/DOWNSTREAM ONU-ID = 4	ALLOC-ID = 2052	UP-PORT-ID= 2052	DOWN-PORT-ID = 1028	TCONT-2
+		UP/DOWNSTREAM ONU-ID = 4	ALLOC-ID = 3076	UP-PORT-ID= 3076	DOWN-PORT-ID = 1028	TCONT-3
+		UP/DOWNSTREAM ONU-ID = 4	ALLOC-ID = 4100	UP-PORT-ID= 4100	DOWN-PORT-ID = 1028	TCONT-4
+
+===========================================================================================
+100,ms,From ONU,0,total-Upstream,2362950,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,2362950,
+100,ms,From ONU,1,total-Upstream,2364425,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,2364425,
+100,ms,From ONU,2,total-Upstream,2364425,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,2364425,
+100,ms,From ONU,3,total-Upstream,2364425,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,2364425,
+100,ms,From ONU,4,total-Upstream,2364425,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,2364425,
+	Total-ONU-Upstream,11820650,(Bytes)
+200,ms,From ONU,0,total-Upstream,4911750,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,4911750,
+200,ms,From ONU,1,total-Upstream,4911750,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,4911750,
+200,ms,From ONU,2,total-Upstream,4911750,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,4911750,
+200,ms,From ONU,3,total-Upstream,4913225,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,4913225,
+200,ms,From ONU,4,total-Upstream,4913225,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,4913225,
+	Total-ONU-Upstream,24561700,(Bytes)
+300,ms,From ONU,0,total-Upstream,7460550,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,7460550,
+300,ms,From ONU,1,total-Upstream,7460550,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,7460550,
+300,ms,From ONU,2,total-Upstream,7460550,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,7460550,
+300,ms,From ONU,3,total-Upstream,7460550,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,7460550,
+300,ms,From ONU,4,total-Upstream,7462025,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,7462025,
+	Total-ONU-Upstream,37304225,(Bytes)
+400,ms,From ONU,0,total-Upstream,10009350,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,10009350,
+400,ms,From ONU,1,total-Upstream,10009350,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,10009350,
+400,ms,From ONU,2,total-Upstream,10009350,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,10009350,
+400,ms,From ONU,3,total-Upstream,10009350,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,10009350,
+400,ms,From ONU,4,total-Upstream,10009350,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,10009350,
+	Total-ONU-Upstream,50046750,(Bytes)
+500,ms,From ONU,0,total-Upstream,12556675,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,12556675,
+500,ms,From ONU,1,total-Upstream,12556675,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,12556675,
+500,ms,From ONU,2,total-Upstream,12558150,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,12558150,
+500,ms,From ONU,3,total-Upstream,12558150,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,12558150,
+500,ms,From ONU,4,total-Upstream,12558150,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,12558150,
+	Total-ONU-Upstream,62787800,(Bytes)
+600,ms,From ONU,0,total-Upstream,15105475,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,15105475,
+600,ms,From ONU,1,total-Upstream,15105475,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,15105475,
+600,ms,From ONU,2,total-Upstream,15105475,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,15105475,
+600,ms,From ONU,3,total-Upstream,15105475,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,15105475,
+600,ms,From ONU,4,total-Upstream,15106950,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,15106950,
+	Total-ONU-Upstream,75528850,(Bytes)
+700,ms,From ONU,0,total-Upstream,17654275,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,17654275,
+700,ms,From ONU,1,total-Upstream,17654275,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,17654275,
+700,ms,From ONU,2,total-Upstream,17654275,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,17654275,
+700,ms,From ONU,3,total-Upstream,17654275,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,17654275,
+700,ms,From ONU,4,total-Upstream,17654275,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,17654275,
+	Total-ONU-Upstream,88271375,(Bytes)
+800,ms,From ONU,0,total-Upstream,20201600,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,20201600,
+800,ms,From ONU,1,total-Upstream,20203075,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,20203075,
+800,ms,From ONU,2,total-Upstream,20203075,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,20203075,
+800,ms,From ONU,3,total-Upstream,20203075,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,20203075,
+800,ms,From ONU,4,total-Upstream,20203075,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,20203075,
+	Total-ONU-Upstream,101013900,(Bytes)
+900,ms,From ONU,0,total-Upstream,22750400,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,22750400,
+900,ms,From ONU,1,total-Upstream,22750400,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,22750400,
+900,ms,From ONU,2,total-Upstream,22750400,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,22750400,
+900,ms,From ONU,3,total-Upstream,22751875,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,22751875,
+900,ms,From ONU,4,total-Upstream,22751875,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,22751875,
+	Total-ONU-Upstream,113754950,(Bytes)
+1000,ms,From ONU,0,total-Upstream,25299200,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,25299200,
+1000,ms,From ONU,1,total-Upstream,25299200,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,25299200,
+1000,ms,From ONU,2,total-Upstream,25299200,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,25299200,
+1000,ms,From ONU,3,total-Upstream,25299200,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,25299200,
+1000,ms,From ONU,4,total-Upstream,25299200,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,25299200,
+	Total-ONU-Upstream,126496000,(Bytes)
+1100,ms,From ONU,0,total-Upstream,27846525,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,27846525,
+1100,ms,From ONU,1,total-Upstream,27848000,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,27848000,
+1100,ms,From ONU,2,total-Upstream,27848000,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,27848000,
+1100,ms,From ONU,3,total-Upstream,27848000,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,27848000,
+1100,ms,From ONU,4,total-Upstream,27848000,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,27848000,
+	Total-ONU-Upstream,139238525,(Bytes)
+1200,ms,From ONU,0,total-Upstream,30395325,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,30395325,
+1200,ms,From ONU,1,total-Upstream,30395325,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,30395325,
+1200,ms,From ONU,2,total-Upstream,30396800,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,30396800,
+1200,ms,From ONU,3,total-Upstream,30396800,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,30396800,
+1200,ms,From ONU,4,total-Upstream,30396800,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,30396800,
+	Total-ONU-Upstream,151981050,(Bytes)
+1300,ms,From ONU,0,total-Upstream,32944125,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,32944125,
+1300,ms,From ONU,1,total-Upstream,32944125,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,32944125,
+1300,ms,From ONU,2,total-Upstream,32944125,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,32944125,
+1300,ms,From ONU,3,total-Upstream,32944125,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,32944125,
+1300,ms,From ONU,4,total-Upstream,32945600,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,32945600,
+	Total-ONU-Upstream,164722100,(Bytes)
+1400,ms,From ONU,0,total-Upstream,35492925,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,35492925,
+1400,ms,From ONU,1,total-Upstream,35492925,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,35492925,
+1400,ms,From ONU,2,total-Upstream,35492925,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,35492925,
+1400,ms,From ONU,3,total-Upstream,35492925,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,35492925,
+1400,ms,From ONU,4,total-Upstream,35492925,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,35492925,
+	Total-ONU-Upstream,177464625,(Bytes)
+1500,ms,From ONU,0,total-Upstream,38040250,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,38040250,
+1500,ms,From ONU,1,total-Upstream,38041725,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,38041725,
+1500,ms,From ONU,2,total-Upstream,38041725,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,38041725,
+1500,ms,From ONU,3,total-Upstream,38041725,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,38041725,
+1500,ms,From ONU,4,total-Upstream,38041725,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,38041725,
+	Total-ONU-Upstream,190207150,(Bytes)
+1600,ms,From ONU,0,total-Upstream,40589050,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,40589050,
+1600,ms,From ONU,1,total-Upstream,40589050,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,40589050,
+1600,ms,From ONU,2,total-Upstream,40589050,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,40589050,
+1600,ms,From ONU,3,total-Upstream,40590525,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,40590525,
+1600,ms,From ONU,4,total-Upstream,40590525,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,40590525,
+	Total-ONU-Upstream,202948200,(Bytes)
+1700,ms,From ONU,0,total-Upstream,43137850,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,43137850,
+1700,ms,From ONU,1,total-Upstream,43137850,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,43137850,
+1700,ms,From ONU,2,total-Upstream,43137850,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,43137850,
+1700,ms,From ONU,3,total-Upstream,43137850,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,43137850,
+1700,ms,From ONU,4,total-Upstream,43139325,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,43139325,
+	Total-ONU-Upstream,215690725,(Bytes)
+1800,ms,From ONU,0,total-Upstream,45685175,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,45685175,
+1800,ms,From ONU,1,total-Upstream,45686650,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,45686650,
+1800,ms,From ONU,2,total-Upstream,45686650,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,45686650,
+1800,ms,From ONU,3,total-Upstream,45686650,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,45686650,
+1800,ms,From ONU,4,total-Upstream,45686650,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,45686650,
+	Total-ONU-Upstream,228431775,(Bytes)
+1900,ms,From ONU,0,total-Upstream,48233975,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,48233975,
+1900,ms,From ONU,1,total-Upstream,48233975,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,48233975,
+1900,ms,From ONU,2,total-Upstream,48235450,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,48235450,
+1900,ms,From ONU,3,total-Upstream,48235450,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,48235450,
+1900,ms,From ONU,4,total-Upstream,48235450,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,48235450,
+	Total-ONU-Upstream,241174300,(Bytes)
+2000,ms,From ONU,0,total-Upstream,50782775,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,50782775,
+2000,ms,From ONU,1,total-Upstream,50782775,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,50782775,
+2000,ms,From ONU,2,total-Upstream,50782775,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,50782775,
+2000,ms,From ONU,3,total-Upstream,50782775,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,50782775,
+2000,ms,From ONU,4,total-Upstream,50784250,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,50784250,
+	Total-ONU-Upstream,253915350,(Bytes)
+2100,ms,From ONU,0,total-Upstream,50838825,alloc,1024,T1,0,alloc,2048,T2,0,alloc,3072,T3,0,alloc,4096,T4,50838825,
+2100,ms,From ONU,1,total-Upstream,50838825,alloc,1025,T1,0,alloc,2049,T2,0,alloc,3073,T3,0,alloc,4097,T4,50838825,
+2100,ms,From ONU,2,total-Upstream,50838825,alloc,1026,T1,0,alloc,2050,T2,0,alloc,3074,T3,0,alloc,4098,T4,50838825,
+2100,ms,From ONU,3,total-Upstream,50838825,alloc,1027,T1,0,alloc,2051,T2,0,alloc,3075,T3,0,alloc,4099,T4,50838825,
+2100,ms,From ONU,4,total-Upstream,50838825,alloc,1028,T1,0,alloc,2052,T2,0,alloc,3076,T3,0,alloc,4100,T4,50838825,
+	Total-ONU-Upstream,254194125,(Bytes)
+FLOW_HEADER,FlowId,ONU,TCONT,TxPackets,RxPackets,TxBytes,RxBytes,LossRatio,MeanDelayMs,JitterMs,P95Ms,P99Ms
+FLOW,1,0,4,34467,34467,50838825,50838825,0,4.3413,0.0610255,4.4,4.5
+DELAY_BIN,1,4,4.3,5735
+DELAY_BIN,1,4,4.4,27861
+DELAY_BIN,1,4,4.5,871
+FLOW,2,1,4,34467,34467,50838825,50838825,0,4.34207,0.0610253,4.4,4.5
+DELAY_BIN,2,4,4.3,4638
+DELAY_BIN,2,4,4.4,28950
+DELAY_BIN,2,4,4.5,879
+FLOW,3,2,4,34467,34467,50838825,50838825,0,4.34284,0.0610252,4.4,4.5
+DELAY_BIN,3,4,4.3,4624
+DELAY_BIN,3,4,4.4,28970
+DELAY_BIN,3,4,4.5,873
+FLOW,4,3,4,34467,34467,50838825,50838825,0,4.3436,0.061025,4.4,4.5
+DELAY_BIN,4,4,4.3,4626
+DELAY_BIN,4,4,4.4,28966
+DELAY_BIN,4,4,4.5,875
+FLOW,5,4,4,34467,34467,50838825,50838825,0,4.33952,0.0610249,4.4,4.4
+DELAY_BIN,5,4,4.3,5964
+DELAY_BIN,5,4,4.4,28419
+DELAY_BIN,5,4,4.5,84
